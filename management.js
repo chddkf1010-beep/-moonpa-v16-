@@ -428,7 +428,43 @@ function showMonthlySettlement(){
   return true;
 }
 
+
+/* Navigation memory is UI-only and scoped to the loaded campaign. */
+const managementViews=new Map();
+let displayedManagementView=null, pendingManagementRestore=null, memberReturnTab=null, lastMemberByTab=new Map();
+const detailMemoryKey=(node,index)=>node.id?'id:'+node.id:node.dataset.martialDetail?'martial:'+node.dataset.martialDetail:'summary:'+String(node.querySelector('summary')?.textContent??'').trim().slice(0,160)+':'+index;
+function rememberManagementView(){
+  const root=panel();
+  if(!displayedManagementView||!root?.childElementCount)return;
+  const details=[...root.querySelectorAll('details')].map((node,index)=>[detailMemoryKey(node,index),node.open]);
+  managementViews.set(displayedManagementView,{y:window.scrollY,details});
+}
+function beginManagementView(key){
+  displayedManagementView=key;pendingManagementRestore=key;
+}
+function restoreManagementView(){
+  const key=pendingManagementRestore,root=panel();
+  if(!key||key!==displayedManagementView||!root?.childElementCount)return;
+  pendingManagementRestore=null;
+  const saved=managementViews.get(key);
+  if(saved){
+    const details=new Map(saved.details);
+    [...root.querySelectorAll('details')].forEach((node,index)=>{const k=detailMemoryKey(node,index);if(details.has(k))node.open=details.get(k);});
+  }
+  requestAnimationFrame(()=>{
+    if(displayedManagementView!==key||panel()!==root)return;
+    window.scrollTo({top:saved?.y??0,behavior:'instant'});
+  });
+}
+function resetManagementViews(){
+  managementViews.clear();displayedManagementView=null;pendingManagementRestore=null;
+  memberReturnTab=null;lastMemberByTab.clear();
+  scoutPreferences={};scoutPage=0;scoutPurpose='all';scoutCompare=[];
+}
+
 async function management(message = '') {
+  rememberManagementView();
+  displayedManagementView=null;pendingManagementRestore=null;
   if (state.dead && !state.week_report) {screen.textContent='문파가 해체되었습니다.';return;}
   notice(message);
   marketUI.observe(state);
@@ -442,6 +478,7 @@ async function management(message = '') {
   if (draft.clock!==clock) draft={clock,assignments:{},zone:null};
   const navigation=campaignNavigation();
   const action=currentManagementAction();
+  beginManagementView(currentTab);
   screen.innerHTML = `<div class="campaign-toolbar">${weeklyActions()}${navigation.groups}</div>
     ${navigation.sub}<div id="management-panel"></div>${monthlyActionBar(action)}`;
   screen.querySelector('#mobile-month-primary')?.addEventListener('click',()=>{
@@ -454,7 +491,6 @@ async function management(message = '') {
     if(action?.step==='plan'||action?.step==='report'){
       currentTab=action.step==='plan'?'week':'ledger';
       management();
-      window.scrollTo(0,0);
     }
   });
   screen.querySelector('#hud-notices')?.addEventListener('click',openOfficeNotices);
@@ -472,7 +508,6 @@ async function management(message = '') {
     if(busy) return;
     currentTab=button.dataset.tab;
     management();
-    window.scrollTo(0,0);
   });
   if(currentTab==='office') showOffice();
   if(currentTab==='league') showLeague();
@@ -505,6 +540,7 @@ async function management(message = '') {
     if(event.target.matches('[data-treasury-policy]'))
       request('treasury_policy',{policy:event.target.value});
   };
+  restoreManagementView();
   if(!showAnnualTrainingDialog())showMonthlySettlement();
 }
 
@@ -997,6 +1033,13 @@ function showContractReview() {
 }
 
 function showMember(f, preserveScroll=false) {
+  const key='member:'+f.id;
+  if(displayedManagementView!==key){
+    rememberManagementView();
+    memberReturnTab=currentTab;
+    lastMemberByTab.set(currentTab,f.id);
+    beginManagementView(key);
+  }
   panel().onchange=null;
   panel().innerHTML=`<div class="management-grid member-profile-layout"><section class="wood member-profile-header">
   <div class="controls"><button id="member-back">명부로</button></div>
@@ -1079,7 +1122,8 @@ function showMember(f, preserveScroll=false) {
     showMember(payload.detail,true);
     if(payload.result.status==='signed')notice('재계약 완료 · '+payload.detail.contract_end+'시즌 말 만료');
   });
-  panel().querySelector('#member-back').onclick=()=>{currentTab=currentTab==='growth'?'growth':'roster';management();};
+  panel().querySelector('#member-back').onclick=()=>{currentTab=memberReturnTab??(currentTab==='growth'?'growth':'roster');management();};
+  panel().querySelector('#member-back').textContent=memberReturnTab==='growth'?'육성 현황으로':memberReturnTab==='office'?'운영실로':memberReturnTab==='warroom'?'전술판으로':memberReturnTab==='week'?'월간 배치로':'명부로';
   panel().querySelector('#member-focus')?.addEventListener('change',event=>{
     runMarket('growth_focus_set',{id:f.id,focus:event.target.value},payload=>{
       state=payload.state;
@@ -1087,7 +1131,7 @@ function showMember(f, preserveScroll=false) {
       notice('개인 수련 방향 저장 완료');
     });
   });
-  if(!preserveScroll)window.scrollTo({top:0,behavior:'instant'});
+  if(!preserveScroll)restoreManagementView();
 }
 function exposedZones() {
   return state.zones.filter(z=>z.owner===state.guild && z.protected_until<=state.operations.clock);
@@ -1255,7 +1299,6 @@ function officeActionNavigate(button){
   }
   management();
   if(focus){const target=panel().querySelector(focus);if(target){if(target.tagName==='DETAILS')target.open=true;target.scrollIntoView({block:'center'});}}
-  else window.scrollTo(0,0);
 }
 
 function showOffice() {
@@ -1357,7 +1400,6 @@ function showOffice() {
     management();
     if(currentTab==='league'&&button.textContent==='전체 순위')
       panel().querySelector('#league-standings')?.scrollIntoView();
-    else window.scrollTo(0,0);
   });
   panel().querySelectorAll('[data-defense],[data-expedition]').forEach(button=>button.onclick=()=>{
     if(busy||!planning)return;
@@ -2166,12 +2208,13 @@ async function runMarket(path,payload,onSuccess) {
     if(target)target.textContent=e.message;
     else notice(e.message);
   }
-  finally {busy=false;buttons.forEach(b=>b.disabled=false);refreshOfficeNoticeButton();}
+  finally {busy=false;buttons.forEach(b=>b.disabled=false);refreshOfficeNoticeButton();restoreManagementView();}
 }
 function showFree(market) { return marketUI.show(market); }
 
 let scoutPurpose='all';
 let scoutCompare=[];
+let scoutPreferences={},scoutPage=0;
 function showScout(info, selectedSeller=null) {
   const sects=new Map(info.sects.map(s=>[s.id,s]));
   const roles=[...new Set(info.candidates.map(f=>f.role))];
@@ -2196,9 +2239,11 @@ function showScout(info, selectedSeller=null) {
     <div class="controls"><button id="scout-prev">이전</button><span id="scout-page"></span><button id="scout-next">다음</button></div>${transferCenter.receipts(state)}</section>
     <dialog class="wood trade-dialog" id="offer" aria-labelledby="trade-title"></dialog>`;
   const get=id=>panel().querySelector('#'+id);
+  for(const [id,value] of Object.entries(scoutPreferences)){const input=get(id);if(input){if(input.type==='checkbox')input.checked=value;else input.value=value;}}
   if(selectedSeller!==null)get('seller').value=String(selectedSeller);
-  let page=0;
+  let page=selectedSeller!==null?0:scoutPage;
   function update() {
+    for(const id of ['seller','scout-role','min-ca','min-pa','max-fee','max-wage','max-age','scout-available']){const input=get(id);scoutPreferences[id]=input.type==='checkbox'?input.checked:input.value;}
     const seller=get('seller').value, role=get('scout-role').value;
     const max=id=>get(id).value===''?Infinity:Number(get(id).value);
     const filtered=sortMembers('scout',info.candidates.filter(f=>(seller===''||f.seller===Number(seller))&&(!role||f.role===role)
@@ -2209,7 +2254,7 @@ function showScout(info, selectedSeller=null) {
     const highlighted=scoutPurpose==='all'?candidateRecommendations(rows.filter(f=>!f.locked),needs):
       new Set(rows.filter(f=>!f.locked).slice(0,3).map(f=>f.id));
     const pages=Math.max(1,Math.ceil(rows.length/24));
-    page=Math.min(page,pages-1);
+    page=Math.max(0,Math.min(page,pages-1));scoutPage=page;
     get('scout-count').textContent=`검색 결과 ${rows.length}명`;
     get('scout-page').textContent=`${page+1} / ${pages}`;
     get('scout-prev').disabled=page===0;get('scout-next').disabled=page+1>=pages;
