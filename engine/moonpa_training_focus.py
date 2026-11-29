@@ -89,6 +89,27 @@ def set_one(game,fid,focus):
                 profile=profile(game.world,fighter),changed=previous!=focus)
 
 
+
+def set_many(game, ids, focus, season, week):
+    """Validate the complete selection before writing any fighter policy."""
+    _can_update(game)
+    if (type(season) is not int or type(week) is not int
+            or (season, week) != (game.season, game.week)):
+        raise ValueError('현재 월간 운영 시점이 변경되었습니다.')
+    if (type(ids) is not list or not ids or any(type(fid) is not int for fid in ids)
+            or len(set(ids)) != len(ids)):
+        raise ValueError('문파원 선택이 올바르지 않습니다.')
+    if type(focus) is not str or focus not in TRAINING_FOCUSES:
+        raise ValueError('지원하지 않는 수련 방향입니다.')
+    owned={f.fid for f in game.guild.fighters}
+    if not set(ids) <= owned:
+        raise ValueError('현재 문파에 없는 문파원이 포함되었습니다.')
+    changed=sum(get(game.world,fid)!=focus for fid in ids)
+    if not hasattr(game.world,'training_focus'):
+        game.world.training_focus={}
+    game.world.training_focus.update({fid:focus for fid in ids})
+    return dict(updated_ids=ids, selected_count=len(ids), changed_count=changed, focus=focus)
+
 def preview_deputy(game,mode='attack',overwrite=False):
     """Read-only, exact eight-person proposal for the current formation.
 
