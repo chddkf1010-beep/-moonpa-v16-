@@ -58,7 +58,9 @@ function tacticalChecklist(plan,roster,enemy,mode,dirty){
 const prebattleUI=(()=>{
   let view=null,plan=null,diagnosis=null,comparison=null,picked=null,baseFormation=[],briefing='',dirty=false;
   const openSkills=new Set(), skillFilters=new Map();
-  let undo=null,problemOnly=false;
+  let undo=null,problemOnly=false,viewClock='';
+  const clock=()=>`${state.seed}:${state.guild}:${state.season}:${state.week}`;
+  const reset=()=>{view=null;plan=null;diagnosis=null;comparison=null;picked=null;baseFormation=[];briefing='';dirty=false;undo=null;problemOnly=false;viewClock='';openSkills.clear();skillFilters.clear();};
   const remember=()=>{undo={plan:clone(plan),dirty,diagnosis:clone(diagnosis),comparison:clone(comparison),briefing};};
   function revert(){if(!undo)return;({plan,dirty,diagnosis,comparison,briefing}=undo);undo=null;picked=null;render();notice('최근 편성 변경을 되돌렸습니다.');}
   const clone=value=>JSON.parse(JSON.stringify(value));
@@ -67,15 +69,29 @@ const prebattleUI=(()=>{
   const data=()=>({formation:selected().map(x=>({id:x.id,row:x.row,skills:[...x.skills]})),
                    captain:plan.captain,deputy:plan.deputy});
   const payload=()=>({mode:view.mode,zone_id:view.zone_id,data:data()});
-  function load(mode='attack',zone_id=null){
-    runMarket('prebattle_view',{mode,zone_id},result=>{
-      view=result;
-      plan=clone(view.plan||{formation:[],captain:null,deputy:null});
-      diagnosis=view.diagnosis;comparison=null;picked=null;
-      baseFormation=clone(plan.formation);
-      briefing=view.briefing||'수동 편성 또는 부문주 자동편성을 진행하세요.';
-      dirty=false;undo=null;problemOnly=false;
+  function load(mode,zone_id=null){
+    const stamp=clock();
+    const same=stamp===viewClock&&!!view;
+    const resume=mode===undefined&&same;
+    if(!same)reset();
+    const requestedMode=mode??(resume?view.mode:'attack');
+    const requestedZone=resume?view.zone_id:zone_id;
+    return runMarket('prebattle_view',{mode:requestedMode,zone_id:requestedZone},result=>{
+      const saved=result.plan||{formation:[],captain:null,deputy:null};
+      const retain=resume&&result.mode===view.mode&&result.zone_id===view.zone_id&&
+        JSON.stringify(saved.formation)===JSON.stringify(baseFormation)&&
+        selected().every(entry=>result.roster.some(f=>f.id===entry.id&&f.available&&entry.skills.every(key=>f.skills.some(sk=>sk.id===key))));
+      const lost=resume&&dirty&&!retain;
+      view=result;viewClock=stamp;
+      if(!retain){
+        plan=clone(saved);diagnosis=view.diagnosis;comparison=null;picked=null;
+        baseFormation=clone(plan.formation);
+        briefing=view.briefing||'수동 편성 또는 부문주 자동편성을 진행하세요.';
+        dirty=false;undo=null;problemOnly=false;
+      }else if(dirty){diagnosis=null;comparison=null;}
+      else diagnosis=result.diagnosis;
       render();
+      if(lost)notice('명단 또는 저장 전술이 변경되어 이전 임시 편성을 복원할 수 없습니다.');
     });
   }
   function updated(message='편성이 변경되었습니다. 편성 진단을 눌러 평가를 갱신하세요.'){
@@ -391,5 +407,5 @@ const prebattleUI=(()=>{
       render();notice('전투 입력 패킷을 내보냈습니다. 전투·보상 정산은 수행되지 않았습니다.');
     });
   }
-  return {load};
+  return {load,reset};
 })();
