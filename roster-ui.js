@@ -210,7 +210,18 @@ const rosterUI = (() => {
         if(!plan.eligible.length){notice('변경할 수 있는 문파원이 없습니다.');return;}
         if(!plan.valid){notice('직접 배치 한도 20명을 초과합니다. 현재 예상 '+plan.reserved+'명입니다.');return;}
         if(!confirm(plan.eligible.length+'명 '+label+'\n'+names(plan.eligible)+(plan.skipped?'\n변경 대상 제외 '+plan.skipped+'명':'')+(mode==='exclude'?'\n자동 배치로 돌아가며 자동 출전 가능성은 남습니다.':'\n이번 달 배치에 반영합니다.')+'\n적용하시겠습니까?'))return;
-        draft.assignments=plan.next;selected.clear();redraw();notice(label+' '+plan.eligible.length+'명 적용 완료');return;
+        const previous=draft.assignments;
+        draft.assignments=plan.next;selected.clear();redraw();notice(label+' '+plan.eligible.length+'명 적용 완료');
+        const undo=document.createElement('button');
+        undo.type='button';undo.textContent='배치 변경 되돌리기';
+        undo.onclick=()=>{
+          if(draft.assignments!==plan.next)return;
+          draft.assignments=previous;redraw();undo.remove();notice('최근 일괄 배치를 되돌렸습니다.');
+        };
+        container.querySelector('[data-batch-undo]')?.remove();
+        undo.dataset.batchUndo='true';
+        container.querySelector('.roster-batch').after(undo);
+        return;
       }
       const target=event.target.closest('[data-roster-detail]');
       if (target){

@@ -158,14 +158,15 @@ const martialUI = (() => {
 
   const navigationMemory=new Map();
   function mount(root, initial, options) {
-    const scope=state.seed+':'+state.guild+':'+state.season+':'+state.week;
+    const scope=options.scope??null;
     const saved=navigationMemory.get(initial.id);
     const base=JSON.stringify(initial.equipped);
     const compatible=saved?.scope===scope&&saved.base===base&&saved.loadout.every(id=>initial.skills.some(sk=>sk.id===id));
     let fighter=initial,loadout=compatible?[...saved.loadout]:[...fighter.equipped],slot=compatible?saved.slot:null;
-    let family=saved?.family??'all',filter=saved?.filter??'all',message='';
+    const prefs={family:saved?.family??'all',filter:saved?.filter??'all',availability:saved?.availability??'all'};
+    let message='',undo=null;
     const details=new Set(saved?.details??[]);
-    const rememberNavigation=()=>navigationMemory.set(fighter.id,{scope,base:JSON.stringify(fighter.equipped),loadout:[...loadout],slot,family,filter,details:[...details]});
+    const rememberNavigation=()=>navigationMemory.set(fighter.id,{scope,base:JSON.stringify(fighter.equipped),loadout:[...loadout],slot,...prefs,details:[...details]});
     const get=id=>fighter.skills.find(skill=>skill.id===id);
     const persisted=()=>JSON.stringify(fighter.equipped)===JSON.stringify(loadout);
     const canWrite=()=>!options.locked;
@@ -217,8 +218,9 @@ const martialUI = (() => {
       rememberNavigation();
       const anchor=preservePosition?findFocus(focusKey):null;
       const previousTop=anchor?.getBoundingClientRect().top;
-      const rows=sortedSkills(fighter.skills.filter(skill=>family==='all'||familyOf(skill)===family),
-        loadout,fighter.level,filter);
+      const rows=sortedSkills(fighter.skills.filter(skill=>(prefs.family==='all'||familyOf(skill)===prefs.family)&&
+        (prefs.availability==='all'||(learnable(skill)&&(prefs.availability==='known'||!loadout.includes(skill.id))))),
+        loadout,fighter.level,prefs.filter);
       const recommendations=recommend(fighter,options.row);
       const pairs=combinationsFor(loadout.map(get).filter(Boolean));
       const nextSlot=[5,10,15,20].find(level=>level>fighter.level);
@@ -251,11 +253,16 @@ const martialUI = (() => {
         </section>
         <section><h3>보유 무공</h3><div class="martial-filters" role="group" aria-label="무공 계열">
           ${Object.entries({all:'전체 계열',ordinary:families[fighter.role_id]??'기본 무공',secret:'비전 전승'}).map(([key,label])=>
-            `<button type="button" data-arts="family" data-id="${key}" data-arts-focus="${key}" aria-pressed="${family===key}">${label}</button>`).join('')}</div>
-          ${filterBar(filter,'data-arts-filter')}
+            `<button type="button" data-arts="family" data-id="${key}" data-arts-focus="${key}" aria-pressed="${prefs.family===key}">${label}</button>`).join('')}</div>
+          ${filterBar(prefs.filter,'data-arts-filter')}
+          <div class="martial-filters" role="group" aria-label="장착 상태">
+            ${Object.entries({all:'모든 상태',known:'장착 가능만',unequipped:'미장착만'}).map(([key,label])=>
+              `<button type="button" data-arts="availability" data-id="${key}" data-arts-focus="availability-${key}" aria-pressed="${prefs.availability===key}">${label}</button>`).join('')}
+            <button type="button" data-arts="collapse" data-arts-focus="collapse">무공 상세 모두 접기</button></div>
           <div class="martial-cards">${rows.length?rows.map(card).join(''):'<p>이 조건에 맞는 무공이 없습니다.</p>'}</div></section>
         <div class="martial-save"><button id="save-skills" class="primary" type="button" data-arts="save"
-          data-arts-focus="save" ${persisted()||!canWrite()||overflow()?'disabled':''}>장착 저장</button></div>
+          data-arts-focus="save" ${persisted()||!canWrite()||overflow()?'disabled':''}>장착 저장</button>
+          ${undo?`<button type="button" data-arts="undo" data-arts-focus="undo">장착 변경 되돌리기</button>`:''}</div>
         <details class="martial-guide"><summary>추천 무공</summary>
           ${recommendations.length?`<ol class="martial-recommendations">${recommendations.map(({skill,reason})=>
             `<li><b>${escape(skill.name)}</b><small>${escape(reason)}</small></li>`).join('')}</ol>`:'<p>해금된 무공이 없습니다.</p>'}</details>
@@ -275,30 +282,50 @@ const martialUI = (() => {
       if(previousTop!=null&&restore)window.scrollBy(0,restore.getBoundingClientRect().top-previousTop);
     }
 
-    root.addEventListener('toggle',event=>{const node=event.target;if(node.matches?.('[data-martial-detail]')){if(node.open)details.add(node.dataset.martialDetail);else details.delete(node.dataset.martialDetail);rememberNavigation();}},true);
+    root.addEventListener?.('toggle',event=>{const node=event.target;if(node.matches?.('[data-martial-detail]')){if(node.open)details.add(node.dataset.martialDetail);else details.delete(node.dataset.martialDetail);rememberNavigation();}},true);
     root.onclick=event=>{
-      const filterButton=event.target.closest('[data-arts-filter]');
-      if(filterButton?.dataset.artsFilter){
-        filter=filterButton.dataset.artsFilter;
-        paint();
-        root.querySelector?.(`[data-arts-filter="${filter}"]`)?.focus({preventScroll:true});
-        return;
-      }
-      const button=event.target.closest('[data-arts]');
-      if(!button||button.disabled)return;
       for(const detail of root.querySelectorAll('[data-martial-detail]')){
         const key=detail.dataset.martialDetail;
         if(detail.open)details.add(key);
         else details.delete(key);
       }
+      const filterButton=event.target.closest('[data-arts-filter]');
+      if(filterButton?.dataset.artsFilter){
+        prefs.filter=filterButton.dataset.artsFilter;
+        paint();
+        root.querySelector?.(`[data-arts-filter="${prefs.filter}"]`)?.focus({preventScroll:true});
+        return;
+      }
+      const button=event.target.closest('[data-arts]');
+      if(!button||button.disabled)return;
       const {arts,id,index,artsFocus}=button.dataset;
-      if(arts==='family')family=id;
+      if(arts==='family')prefs.family=id;
+      if(arts==='availability')prefs.availability=id;
+      if(arts==='collapse')details.clear();
       if(arts==='slot')slot=slot===Number(index)?null:Number(index);
-      if(arts==='equip')toggleSkill(id);
-      if(arts==='remove'){loadout.splice(Number(index),1);slot=null;message='';}
+      if(arts==='equip'||arts==='remove'){
+        undo={loadout:[...loadout],saved:false};
+        if(arts==='equip')toggleSkill(id);
+        else {loadout.splice(Number(index),1);slot=null;message='';}
+      }
+      if(arts==='undo'){
+        if(!undo||!canWrite())return;
+        const finish=detail=>{
+          if(detail)fighter=detail;
+          loadout=[...(detail?.equipped??undo.loadout)];undo=null;slot=null;
+          message='최근 장착 변경을 되돌렸습니다.';paint('save');
+        };
+        if(undo.saved)options.save([...undo.loadout],finish);
+        else finish();
+        return;
+      }
       if(arts==='save'){
         if(overflow()||!canWrite()||persisted())return;
-        options.save([...loadout],detail=>{fighter=detail;loadout=[...detail.equipped];slot=null;message='장착 저장 완료';paint();});
+        const previous=[...fighter.equipped];
+        options.save([...loadout],detail=>{
+          fighter=detail;loadout=[...detail.equipped];slot=null;undo={loadout:previous,saved:true};
+          message='장착 저장 완료';paint('undo');
+        });
         return;
       }
       if(arts==='train'){

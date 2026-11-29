@@ -10,6 +10,31 @@ const transferCenter=(()=>{
   const gap=f=>Math.max(0,Math.round((f.pa-f.ca)*10)/10);
   const value=f=>gap(f)/Math.max(1,f.wage);
 
+  let watchedScope='', watched=new Set();
+  function watchlist() {
+    const scope='moonpa:watch:'+state.seed+':'+state.guild+':'+state.guild_name;
+    if(scope!==watchedScope){
+      watchedScope=scope;
+      try{watched=new Set(JSON.parse(localStorage.getItem(scope)||'[]'));}
+      catch{watched=new Set();}
+    }
+    return watched;
+  }
+  function watchButton(id) {
+    const active=watchlist().has(id);
+    return `<button type="button" data-market-watch="${id}" aria-pressed="${active}">${active?'★ 관심 해제':'☆ 관심 등록'}</button>`;
+  }
+  function bindWatch(root, draw) {
+    root.querySelectorAll('[data-market-watch]').forEach(button=>button.onclick=()=>{
+      const id=Number(button.dataset.marketWatch),list=watchlist();
+      if(list.has(id))list.delete(id);
+      else list.add(id);
+      try{localStorage.setItem(watchedScope,JSON.stringify([...list]));}catch{}
+      draw();
+      root.querySelector(`[data-market-watch="${id}"]`)?.focus({preventScroll:true});
+    });
+  }
+
   function purposeRows(rows,purpose,needs) {
     if(purpose==='all')return rows;
     const applicable={need:f=>needs[f.role_id]>0,ca:()=>true,value:f=>gap(f)>0,
@@ -159,5 +184,5 @@ const transferCenter=(()=>{
     dialog.showModal();
   }
 
-  return {summary,receipts,bind,purposeRows,purposeBar,reason,impact,impactMarkup,confirmDeal,gap,resume};
+  return {summary,receipts,bind,purposeRows,purposeBar,reason,impact,impactMarkup,confirmDeal,gap,resume,watchlist,watchButton,bindWatch};
 })();

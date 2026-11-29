@@ -374,3 +374,17 @@
 .hud-metric .metric-delta{font-size:.69rem}
 .roster-power .metric-delta{margin-top:2px}
 @media(max-width:640px){.campaign-hud .hud-renown{display:none}.hud-delta-caption{font-size:.65rem}}
+#screen[data-view-mode="simple"] [data-view-detail] { display:none; }
+.view-mode-options { display:flex; gap:.2rem; }
+.view-mode-options button { font-size:.78rem; padding:.28rem .42rem; white-space:nowrap; }
+.view-mode-options [aria-pressed="true"] { border-color:#deb670; background:#4a3b26; }
+.member-attribute-details { margin-block:.5rem; }
+.member-attribute-details summary { cursor:pointer; color:#edd09d; }
+.monthly-preflight { width:min(92vw,540px); max-height:86dvh; overflow:auto; border:1px solid #a78655; background:#252a23; color:#f1e7d4; border-radius:.65rem; }
+.monthly-preflight::backdrop { background:#100e0bc9; }
+.monthly-preflight li { margin-block:.45rem; }
+.market-quick-controls { margin-block:.65rem; }
+[data-market-watch][aria-pressed="true"] { border-color:#d6ad69; color:#f0d19b; }
+@media(max-width:640px) {
+  .campaign-hud .hud-month { flex-basis:100%; }
+}

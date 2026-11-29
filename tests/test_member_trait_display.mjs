@@ -30,8 +30,8 @@ test('without a trait bonus, shows only the effective number',()=>{
 });
 
 test('UI labels the applied stat and keeps base and role contribution fields',()=>{
-  assert.match(management,/<th>능력<\/th><th>기본<\/th><th>특성 적용 후<\/th><th>역할 반영 비율<\/th>/);
-  assert.match(management,/<td>\$\{a\.base\}<\/td><td>\$\{attributeTraitDisplay\(a\)\}<\/td><td>\$\{a\.weight\}%<\/td>/);
+  assert.match(management,/<th>능력<\/th><th>기본<\/th><th>특성 적용 후<\/th><th>월간 변화<\/th><th>역할 반영 비율<\/th>/);
+  assert.match(management,/<td>\$\{a\.base\}<\/td><td>\$\{attributeTraitDisplay\(a\)\}<\/td><td>\$\{monthlyDeltaMarkup\(monthlyMemberChange\(f\.id\)\?\.attrs\?\.\[a\.key\]\)\}<\/td><td>\$\{a\.weight\}%<\/td>/);
   assert.doesNotMatch(management,/<th>특성 반영<\/th>/);
   assert.match(style,/\.trait-bonus\{color:/);
   assert.match(index,/management\.js\?v=trait-delta2/);

@@ -50,7 +50,7 @@ function marketRarityCounts(rows){
 }
 const marketUI=(()=>{
   let market=null,selectedCompareIds=[],baselineMemberId=null,compareResult=null;
-  let lastArrivalIds=[],unread=[],purpose='all',page=0;
+  let lastArrivalIds=[],unread=[],purpose='all',page=0,watchOnly=false;
   const pageSize=24;
   let scope='',seen=new Set();
   const filters={rarity:'all',role:'all',minCA:'',maxCA:'',minPA:'',maxPA:'',minGap:'',
@@ -65,7 +65,7 @@ const marketUI=(()=>{
   const writeStore=()=>{try{sessionStorage.setItem(scope,JSON.stringify([...seen]));}catch{}};
   function observe(game){
     const nextScope='moonpa:v10:market-seen:'+game.seed+':'+game.guild+':'+game.guild_name;
-    if(nextScope!==scope){scope=nextScope;seen=readStore(scope);}
+    if(nextScope!==scope){scope=nextScope;seen=readStore(scope);watchOnly=false;page=0;selectedCompareIds=[];}
     unread=(game.market_notables||[]).filter(f=>!seen.has(f.id));
   }
   function unreadCount(){return unread.length;}
@@ -157,8 +157,11 @@ const marketUI=(()=>{
       <p class="muted-copy">${esc(market.refresh_note)}</p>
       ${state.phase==='fa'?'<div class="controls"><button type="button" class="primary" id="market-start-season">드래프트 마무리 · 시즌 시작</button></div>':''}
       ${transferCenter.purposeBar(purpose)}
+      <div class="controls market-quick-controls">
+        <label><input type="checkbox" id="market-watch-only" ${watchOnly?'checked':''}> 관심 매물만</label>
+        <button type="button" id="market-price-order">낮은 계약금순</button></div>
       <details class="transfer-filters"><summary>세부 필터와 정렬</summary>${filterInputs()}</details>
-      <section class="market-tactical-gap">
+      <section class="market-tactical-gap" data-view-detail>
         <div class="office-title"><h3>현재 주력 8인 전술 진단</h3><small>${esc(market.team.source)}</small></div>
         ${market.team.members.length?`<p>전열 ${market.team.members.filter(x=>x.row==='front').length}명 ·
           후열 ${market.team.members.filter(x=>x.row==='back').length}명
@@ -203,7 +206,7 @@ const marketUI=(()=>{
     updateFilterChips();
     const full=market.team.members.length===8;
     const needs=full?market.team.role_needs:{}, counts=full?market.team.role_counts:{};
-    const filtered=marketFilterCandidates(market.candidates,filters,needs);
+    const filtered=marketFilterCandidates(watchOnly?market.candidates.filter(f=>transferCenter.watchlist().has(f.id)):market.candidates,filters,needs);
     const rows=transferCenter.purposeRows(filtered,purpose,needs);
     const featured=purpose==='all'?candidateRecommendations(rows,needs):new Set(rows.filter(f=>f.eligible).slice(0,3).map(f=>f.id));
     const badgeContext={counts,needs,team:market.team.members,featured,cash:market.cash};
@@ -229,7 +232,7 @@ const marketUI=(()=>{
         <p>대장 ${esc(f.captain_ability.label)} · 부대장 ${esc(f.deputy_ability.label)}</p></details>
         <div class="market-actions"><label><input type="checkbox" data-market-compare="${f.id}"
           ${selectedCompareIds.includes(f.id)?'checked':''}>비교 담기</label>
-          <button type="button" class="primary market-hire" ${f.eligible?'':'disabled'}>영입 조건 보기</button></div>
+          ${transferCenter.watchButton(f.id)}<button type="button" class="primary market-hire" ${f.eligible?'':'disabled'}>영입 조건 보기</button></div>
       </article>`).join(''):uiStateMessage('empty','설정한 조건에 맞는 낭인이 없습니다.','영입 목적이나 세부 필터를 바꿔 보세요.');
     root.querySelectorAll('[data-market-compare]').forEach(input=>input.onchange=e=>{
       const id=Number(e.target.dataset.marketCompare);
@@ -256,6 +259,7 @@ const marketUI=(()=>{
         });
       });
     });
+    transferCenter.bindWatch(root,updateResults);
     bindPortraits();
   }
   function renderCompare(){
@@ -321,6 +325,8 @@ const marketUI=(()=>{
       purpose=button.dataset.marketPurpose;page=0;render();
       panel().querySelector('[data-market-purpose="'+purpose+'"]')?.focus({preventScroll:true});
     });
+    root.querySelector('#market-watch-only').onchange=e=>{watchOnly=e.target.checked;page=0;updateResults();};
+    root.querySelector('#market-price-order').onclick=()=>{filters.sort='fee';filters.ascending=true;purpose='all';page=0;render();};
     root.querySelector('#market-prev').onclick=()=>{page--;updateResults();};
     root.querySelector('#market-next').onclick=()=>{page++;updateResults();};
     root.querySelectorAll('[data-market-min]').forEach(input=>input.oninput=e=>{

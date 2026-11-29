@@ -81,13 +81,30 @@ def set_one(game,fid,focus):
     if fighter is None:
         raise ValueError('현재 내 문파원이 아닙니다.')
     previous=get(game.world,fid)
+    previous_override=getattr(game.world,'training_focus',{}).get(fid)
     if not hasattr(game.world,'training_focus'):
         game.world.training_focus={}
     # Explicit balanced choice is a manual override respected by bulk mode.
     game.world.training_focus[fid]=focus
-    return dict(id=fid,previous=previous,current=focus,
+    return dict(id=fid,previous=previous,previous_override=previous_override,current=focus,
                 profile=profile(game.world,fighter),changed=previous!=focus)
 
+
+
+def undo_one(game, fid, expected, previous, season, week):
+    _can_update(game)
+    if (type(fid) is not int or type(season) is not int or type(week) is not int
+            or (season,week)!=(game.season,game.week)
+            or not isinstance(expected,str) or expected not in TRAINING_FOCUSES
+            or (previous is not None and (not isinstance(previous,str) or previous not in TRAINING_FOCUSES))):
+        raise ValueError('되돌릴 수 있는 수련 변경이 아닙니다.')
+    overrides = getattr(game.world,'training_focus',{})
+    if overrides.get(fid)!=expected or not any(f.fid==fid for f in game.guild.fighters):
+        raise ValueError('저장된 수련 방향이 이미 변경되었습니다.')
+    if previous is None:
+        del overrides[fid]
+    else:
+        overrides[fid]=previous
 
 
 def set_many(game, ids, focus, season, week):

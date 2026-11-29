@@ -51,6 +51,9 @@ test('the workshop does not save automatically and commits ordered slots explici
   click('save');
   assert.deepEqual(saved,[['wall']]);
   assert.match(root.innerHTML,/장착 저장 완료/);
+  click('undo');
+  assert.deepEqual(saved,[['wall'],['taunt','wall']]);
+  assert.match(root.innerHTML,/최근 장착 변경을 되돌렸습니다/);
 });
 
 test('the workshop flags overflow and only saves after a slot is freed',()=>{

@@ -18,6 +18,8 @@ function harness(){
     roleIcon:()=>'',
     portrait:()=>'<span class="portrait-icon"></span>',
     heroTag:()=>'<small class="hero-tag">네임드</small>',
+    monthlyMemberChange:()=>null,
+    monthlyDeltaMarkup:()=>'',
     bindPortraits:()=>{},
     currentTab:'roster',
     state:{seed:16,guild:7,season:2,week:5,phase:'ready',dead:false},

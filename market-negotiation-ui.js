@@ -39,7 +39,7 @@ const transferTalkUI=(()=>{
       Math.max(0,Number(info.cash))+'" value="'+Math.min(Number(fighter.estimate)||0,Number(info.cash))+'"></label>'+
       '<details id="talk-members"><summary>내가 제안할 문파원 (최대 3명)</summary><div class="trade-exchange-list">'+rows+
       '</div></details></details><p id="talk-offer-preview" class="muted-copy"></p>'+
-      '<div class="controls"><button type="button" class="primary" id="talk-propose">조건 제안하기</button></div>'+
+      '<div class="controls"><button type="button" class="primary" id="talk-propose">조건 제안하기</button><button type="button" id="talk-draft-undo" disabled>최근 입력 되돌리기</button></div>'+
       '</div><div id="talk-response" class="trade-response" aria-live="polite"></div>';
     const editor=box.querySelector('#talk-editor');
     const start=box.querySelector('#talk-start');
@@ -59,27 +59,45 @@ const transferTalkUI=(()=>{
     const feeInput=box.querySelector('#talk-fee');
     const checkboxes=[...box.querySelectorAll('[data-talk-exchange]')];
     const proposal=box.querySelector('#talk-propose');
+    const revertInput=box.querySelector('#talk-draft-undo');
     const transcript=box.querySelector('#talk-history');
     const resultArea=box.querySelector('#talk-response');
     const terms=()=>({fee:Number(feeInput.value),
       exchange:checkboxes.filter(item=>item.checked).map(item=>Number(item.value))});
     const readable=terms=>terms ? '현금 '+money(terms.fee)+
       (terms.exchange?.length?' + '+terms.exchange.map(id=>memberText(id,pool)).join(', '):''):'요구 조건 없음';
+    const draftTerms=()=>({...terms(),rawFee:feeInput.value});
+    let currentDraft=draftTerms(), previousDraft=null;
+    function trackDraft(){
+      const next=draftTerms();
+      if(JSON.stringify(next)!==JSON.stringify(currentDraft)){
+        previousDraft=currentDraft;currentDraft=next;revertInput.disabled=false;
+      }
+      updateOffer();
+    }
+    revertInput.onclick=()=>{
+      if(!previousDraft)return;
+      feeInput.value=previousDraft.rawFee;
+      checkboxes.forEach(item=>item.checked=previousDraft.exchange.includes(Number(item.value)));
+      currentDraft=draftTerms();previousDraft=null;revertInput.disabled=true;
+      updateOffer();
+    };
     function applyTerms(terms){
       if(!terms)return;
       feeInput.value=String(terms.fee);
       checkboxes.forEach(item=>item.checked=(terms.exchange||[]).includes(Number(item.value)));
       box.querySelector('#talk-members').open=Boolean(terms.exchange?.length);
       manual.open=true;
-      updateOffer();
+      trackDraft();
       feeInput.focus();
     }
     const updateOffer=()=>{box.querySelector('#talk-offer-preview').textContent='내 제안 · '+readable(terms());};
     feeInput.oninput=updateOffer;
-    checkboxes.forEach(box=>box.onchange=updateOffer);
+    feeInput.onchange=trackDraft;
+    checkboxes.forEach(box=>box.onchange=trackDraft);
     box.querySelectorAll('[data-talk-preset]').forEach(button=>button.onclick=()=>{
       feeInput.value=String(Math.max(0,Math.min(Number(info.cash),Math.round(fighter.estimate*Number(button.dataset.talkPreset)))));
-      updateOffer();
+      trackDraft();
     });
     updateOffer();
     function render(data){
@@ -167,7 +185,11 @@ const transferTalkUI=(()=>{
           terms().exchange.length>3){
         resultArea.textContent='현금은 0 이상의 정수, 교환 문파원은 최대 3명만 선택하세요.';return;
       }
-      runMarket('transfer_bargain',{...context,...terms()},render);
+      runMarket('transfer_bargain',{...context,...terms()},data=>{
+        currentDraft=draftTerms();previousDraft=null;
+        queueMicrotask(()=>{revertInput.disabled=true;});
+        render(data);
+      });
     });
     runMarket('transfer_talk_view',context,render);
   }

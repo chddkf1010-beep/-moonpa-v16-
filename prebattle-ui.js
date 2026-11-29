@@ -407,5 +407,6 @@ const prebattleUI=(()=>{
       render();notice('전투 입력 패킷을 내보냈습니다. 전투·보상 정산은 수행되지 않았습니다.');
     });
   }
-  return {load,reset};
+  const hasUnsaved=()=>dirty&&viewClock===clock();
+  return {load,reset,hasUnsaved};
 })();

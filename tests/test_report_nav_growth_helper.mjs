@@ -108,6 +108,7 @@ test('the mobile action shares the desktop planning and review handlers',async()
   const ui=office();
   const nodes=new Map();
   const screen={
+    dataset:{},
     set innerHTML(html){nodes.clear();for(const id of ['#top-week','#mobile-month-primary']){
       if(!html.includes('id="'+id.slice(1)+'"'))continue;
       const events=[];

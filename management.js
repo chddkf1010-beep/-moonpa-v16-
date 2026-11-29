@@ -214,6 +214,15 @@ let officeNoticeHistory=[],officeNoticeRead=new Set(),officeNoticeScope='',offic
 function resetOfficeNotices(){
   officeNoticeHistory=[];officeNoticeRead.clear();officeNoticeScope='';officeNoticeFilter='all';
 }
+function recordSkillNotice(member, skill, rank){
+  currentOfficeNotices();
+  const key=`skill:${member.id}:${skill.id}:${rank}`;
+  officeNoticeHistory=mergeOfficeNotices(officeNoticeHistory,officeNoticeRead,key,[
+    {kind:'record',title:member.name+' 무공 숙련 상승',detail:skill.name+' · '+rank+'단계',tone:'gain',
+      member:member.id,focus:'#member-martial-arts'}
+  ]);
+}
+
 function currentOfficeNotices(){
   const scope=state.seed+':'+state.guild;
   if(officeNoticeScope!==scope){resetOfficeNotices();officeNoticeScope=scope;}
@@ -257,7 +266,8 @@ function openOfficeNotices(){
       <button type="button" data-notice-task="${r.id}" ${state.phase==='ready'?'':'disabled'}>${escapeText(r.label)}</button></li>`;
     const recordRow=r=>`<li class="notice-row notice-${r.tone}"><div><small>${r.status}</small><strong>${escapeText(r.title)}</strong><p>${escapeText(r.detail)}</p></div><div class="notice-record-actions">
       ${r.status==='읽지 않음'?'<button type="button" data-notice-read="'+escapeText(r.id)+'">읽음</button>':''}
-      ${r.current?'<button type="button" data-notice-ledger="'+escapeText(r.id)+'">상세 기록</button>':''}</div></li>`;
+      ${r.current?'<button type="button" data-notice-ledger="'+escapeText(r.id)+'">상세 기록</button>':''}
+      ${r.member&&state.phase==='ready'&&state.roster.some(f=>f.id===r.member)?`<button type="button" data-notice-member="${escapeText(r.id)}">무공 보기</button>`:''}</div></li>`;
     dialog.innerHTML=`<header class="notice-head"><div><h2 id="office-notice-title">통합 알림함</h2><p>읽지 않음 ${model.unread}건 · 확인 필요 ${model.tasks.length}건</p></div><button type="button" data-notice-close autofocus>닫기</button></header>
       <div class="notice-filters" role="group" aria-label="알림 분류">${filters.map(([key,label])=>`<button type="button" data-notice-filter="${key}" aria-pressed="${officeNoticeFilter===key}">${label}</button>`).join('')}</div>
       <div class="notice-list">${showTasks?`<h3>현재 처리할 일</h3>${model.tasks.length?`<ul>${model.tasks.map(taskRow).join('')}</ul>`:'<p>확인할 항목이 없습니다.</p>'}`:''}
@@ -272,6 +282,13 @@ function openOfficeNotices(){
     if(btn.dataset.noticeRead){officeNoticeRead.add(btn.dataset.noticeRead);paint();return;}
     if(btn.hasAttribute('data-notice-read-all')){officeNoticeHistory.forEach(r=>officeNoticeRead.add(r.id));paint();return;}
     if(btn.dataset.noticeLedger){officeNoticeRead.add(btn.dataset.noticeLedger);dismiss();currentTab='ledger';management();window.scrollTo(0,0);return;}
+    if(btn.dataset.noticeMember){
+      const row=officeNoticeHistory.find(r=>r.id===btn.dataset.noticeMember);
+      if(!row||state.phase!=='ready')return;
+      officeNoticeRead.add(row.id);dismiss();
+      officeActionNavigate({dataset:{officeAction:'roster',officeFocus:row.focus,officeMember:row.member}});
+      return;
+    }
     if(btn.dataset.noticeTask){
       const row=currentOfficeNotices().tasks.find(r=>r.id===btn.dataset.noticeTask);
       if(!row||state.phase!=='ready')return;
@@ -481,6 +498,12 @@ async function management(message = '') {
   beginManagementView(currentTab);
   screen.innerHTML = `<div class="campaign-toolbar">${weeklyActions()}${navigation.groups}</div>
     ${navigation.sub}<div id="management-panel"></div>${monthlyActionBar(action)}`;
+  applyOperationView(screen,operationViewMode());
+  screen.querySelectorAll('[data-view-mode-choice]').forEach(button=>button.onclick=()=>{
+    const mode=button.dataset.viewModeChoice;
+    try{localStorage.setItem('moonpa:view-mode',mode);}catch{}
+    applyOperationView(screen,mode);
+  });
   screen.querySelector('#mobile-month-primary')?.addEventListener('click',()=>{
     screen.querySelector('#top-week')?.click();
   });
@@ -544,6 +567,37 @@ async function management(message = '') {
   if(!showAnnualTrainingDialog())showMonthlySettlement();
 }
 
+function operationViewMode(){
+  try{return localStorage.getItem('moonpa:view-mode')==='detail'?'detail':'simple';}
+  catch{return 'simple';}
+}
+
+function applyOperationView(root, mode){
+  root.dataset.viewMode=mode;
+  root.querySelectorAll('.member-attribute-details').forEach(section=>section.open=mode==='detail');
+  root.querySelectorAll('[data-view-mode-choice]').forEach(button=>
+    button.setAttribute('aria-pressed',String(button.dataset.viewModeChoice===mode)));
+}
+
+function confirmMonthlyProgress(warnings, proceed){
+  if(!warnings.length){proceed();return;}
+  const dialog=document.createElement('dialog');
+  dialog.className='wood monthly-preflight';
+  dialog.setAttribute('aria-labelledby','monthly-preflight-title');
+  dialog.innerHTML=`<h2 id="monthly-preflight-title">월간 진행 전 확인</h2>
+    <ul>${warnings.map(item=>`<li>${escapeText(item)}</li>`).join('')}</ul>
+    <div class="controls"><form method="dialog"><button type="submit" autofocus>취소</button></form>
+      <button type="button" class="primary" data-preflight-proceed>그대로 진행</button></div>`;
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  dialog.querySelector('[data-preflight-proceed]').onclick=()=>{
+    if(busy)return;
+    dialog.close();
+    proceed();
+  };
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
 
 function monthlyDeltaMarkup(value,unit='',unknown='기록 없음'){
   if(!Number.isFinite(value))return '<small class="metric-delta metric-unknown">'+escapeText(unknown)+'</small>';
@@ -578,6 +632,9 @@ function weeklyActions() {
     <span class="hud-metric hud-rank"><small>리그 순위</small><b>${state.tier}부 ${state.rank}위</b></span>
     ${state.phase==='ready'?`<button type="button" class="hud-metric hud-forecast" data-hud-finance title="수입·지출 계산 근거 보기"><small>이번 달 기본 예상 수지</small><b class="${net<0?'office-risk':'office-gain'}">${signedMoney(net)}</b></button>`:''}
     <small class="hud-delta-caption">${escapeText(monthlyChangeCaption())}</small>
+    <div class="view-mode-options" role="group" aria-label="보기 방식">
+      <button type="button" data-view-mode-choice="simple">간단 보기</button>
+      <button type="button" data-view-mode-choice="detail">상세 보기</button></div>
     <button type="button" id="hud-notices" aria-label="알림함 · 읽지 않음 ${notices.unread}건 · 확인 필요 ${notices.tasks.length}건">알림함${notices.count?' '+notices.count:''}</button>
     ${state.phase==='ready'&&currentTab==='week'?'<button type="button" id="top-practice">모의전</button>':''}
     ${action?`<button class="primary" type="button" id="top-week">${action.label}</button>`:''}</div>`;
@@ -1002,7 +1059,7 @@ function contractFields(terms, wage) {
     ${canOffer?`<div class="controls"><label>계약 기간 <select name="end">${terms.end_seasons.map(end=>
       `<option value="${end}" ${end===selected?'selected':''}>${end-state.season}시즌 · ${end}시즌 말 만료</option>`).join('')}</select></label>
     <label>제안 주급 (냥) <input name="wage" type="number" min="1" max="1000000" step="1" required value="${reply?.offered.wage ?? wage}"></label>
-    <button type="submit" class="primary">조건 제안</button></div>`:''}`;
+    <button type="submit" class="primary">조건 제안</button><button type="button" data-renewal-undo disabled>최근 입력 되돌리기</button></div>`:''}`;
 }
 
 function bindContractForm(form, id, terms, onSuccess) {
@@ -1010,6 +1067,20 @@ function bindContractForm(form, id, terms, onSuccess) {
     season:state.season,week:state.week,id,expected_end:terms.contract_end,
     action,new_end:end,wage,expected_attempts:3-terms.remaining_offers,
   },onSuccess);
+  const fields=[form.elements.end,form.elements.wage].filter(Boolean);
+  const undoInput=form.querySelector('[data-renewal-undo]');
+  if(undoInput){
+    let previous=null;
+    let last=fields.map(field=>field.value);
+    fields.forEach(field=>field.addEventListener('change',()=>{
+      previous=last;last=fields.map(field=>field.value);undoInput.disabled=false;
+    }));
+    undoInput.onclick=()=>{
+      if(!previous)return;
+      fields.forEach((field,index)=>field.value=previous[index]);
+      last=previous;previous=null;undoInput.disabled=true;
+    };
+  }
   form.onsubmit=event=>{
     event.preventDefault();
     if(form.elements.end && form.elements.wage)
@@ -1088,11 +1159,12 @@ function showMember(f, preserveScroll=false) {
     <small class="muted-copy">부문주 추천: ${escapeText(f.training_focus_options.find(o=>o.id===f.training_focus.recommended)?.name||'균형 수련')} · ${escapeText(f.training_focus.recommend_reason)}</small>
     <small class="muted-copy">수련 총량은 그대로 두고 능력치별 배분만 변경합니다. 다음 실제 유료 훈련부터 적용.</small>
   </div>
-  <table><thead><tr><th>능력</th><th>기본</th><th>특성 적용 후</th><th>월간 변화</th><th>역할 반영 비율</th><th>수련 배분</th></tr></thead><tbody>
-  ${f.attributes.map(a=>`<tr><th scope="row">${attributes[a.key]}</th><td>${a.base}</td><td>${attributeTraitDisplay(a)}</td><td>${monthlyDeltaMarkup(monthlyMemberChange(f.id)?.attrs?.[a.key])}</td><td>${a.weight}%</td><td>${f.training_focus.allocation.find(x=>x.key===a.key)?.share??0}%</td></tr>`).join('')}</tbody></table>
+  <details class="member-attribute-details"><summary>능력치·수련 배분 상세</summary><table><thead><tr><th>능력</th><th>기본</th><th>특성 적용 후</th><th>월간 변화</th><th>역할 반영 비율</th><th>수련 배분</th></tr></thead><tbody>
+  ${f.attributes.map(a=>`<tr><th scope="row">${attributes[a.key]}</th><td>${a.base}</td><td>${attributeTraitDisplay(a)}</td><td>${monthlyDeltaMarkup(monthlyMemberChange(f.id)?.attrs?.[a.key])}</td><td>${a.weight}%</td><td>${f.training_focus.allocation.find(x=>x.key===a.key)?.share??0}%</td></tr>`).join('')}</tbody></table></details>
   ${cultivationDetail(f)}
   </section></div>`;
   const statsPanel=panel().querySelector('.member-profile-stats');
+  statsPanel.querySelector('.member-attribute-details').open=screen.dataset.viewMode==='detail';
   if(f.epithets?.length){
     const badge=document.createElement('section');badge.className='personal-story';
     const title=document.createElement('h3');title.textContent='무인 별호 · 영구 보유';badge.append(title);
@@ -1134,8 +1206,14 @@ function showMember(f, preserveScroll=false) {
   const row=plans.filter(plan=>plan.source==='arena'||(plan.season===state.season&&plan.week===state.week))
     .flatMap(plan=>plan.data?.formation??[]).find(entry=>entry.id===f.id)?.row;
   martialUI.mount(panel().querySelector('#member-martial-arts'),f,{
-    row,locked:state.dead||!['ready','fa'].includes(state.phase),
-    train:(skill,done)=>runMarket('train_skill',{id:f.id,skill},done),
+    scope:[state.seed,state.guild,state.season,state.week].join(':'),row,locked:state.dead||!['ready','fa'].includes(state.phase),
+    train:(skill,done)=>runMarket('train_skill',{id:f.id,skill},detail=>{
+      const trained=detail.skills.find(item=>item.id===skill);
+      recordSkillNotice(detail,trained,trained.rank);
+      const member=state.roster.find(item=>item.id===f.id);
+      if(member)member.skill_points=detail.points;
+      done(detail);
+    }),
     save:(skills,done)=>runMarket('equip',{id:f.id,skills},result=>{
       state=result.state;done(result.detail);
     })
@@ -1153,6 +1231,15 @@ function showMember(f, preserveScroll=false) {
       state=payload.state;
       showMember(payload.detail,true);
       notice('개인 수련 방향 저장 완료');
+      if(payload.result.previous_override===payload.result.current)return;
+      const undo=document.createElement('button');
+      undo.type='button';undo.textContent='수련 방향 되돌리기';
+      const {season,week}=state;
+      undo.onclick=()=>runMarket('growth_focus_undo',{id:f.id,season,week,
+        expected:payload.result.current,previous:payload.result.previous_override},result=>{
+        state=result.state;showMember(result.detail,true);notice('수련 방향을 되돌렸습니다.');
+      });
+      panel().querySelector('.member-training-focus:has(#member-focus)').append(undo);
     });
   });
   if(!preserveScroll)restoreManagementView();
@@ -1282,6 +1369,7 @@ function officeActionItems(s,d={},unread=0){
   for(const f of roster){
     const reasons=[];
     if(f.injured)reasons.push({tone:'urgent',text:`부상 ${f.injured}주 남음`,focus:null});
+    if(f.skill_points>0)reasons.push({tone:'optional',text:`미사용 무공 포인트 ${f.skill_points}점`,focus:'#member-martial-arts'});
     if(f.contract_end<=s.season)reasons.push({tone:s.month===12?'urgent':s.month>=11?'warning':'optional',text:'시즌 말 계약 만료',focus:'#member-renewal'});
     const free=Number(f.slots)-(f.equipped?.length??0);
     if(Number.isFinite(free)&&free>0&&Array.isArray(f.skills)&&f.skills.length>(f.equipped?.length??0))
@@ -1302,7 +1390,7 @@ function officeActionBoard(items,planning){
     <button type="button" data-office-action="${row.tab}" ${row.focus?`data-office-focus="${row.focus}"`:''} ${row.member!=null?`data-office-member="${row.member}"`:''} ${planning?'':'disabled'}>${row.label}</button></li>`;
   const urgent=items.rows.filter(r=>r.tone==='urgent').length;
   return `<section id="office-action-board" class="office-card office-major-card office-action-board" tabindex="-1"><div class="office-board-head"><h3>이번 달 처리할 일 <span>${items.rows.length}건</span></h3>${urgent?`<small class="office-action-urgent">우선 확인 ${urgent}건</small>`:''}</div>
-    <p class="muted-copy">현재 상태에 따라 자동 갱신됩니다. 처리 완료된 항목은 사라집니다.</p>
+    <p class="muted-copy" data-view-detail>현재 상태에 따라 자동 갱신됩니다. 처리 완료된 항목은 사라집니다.</p>
     ${items.rows.length?`<ul class="office-tasks">${items.rows.map(render).join('')}</ul>`:uiStateMessage('ready','현재 확인할 일이 없습니다.','월간 배치를 확인한 뒤 진행하세요.')}</section>`;
 }
 function officeRiskBoard(items,planning){
@@ -1865,11 +1953,15 @@ function showWeek() {
     const confirmations=rows.filter(row=>row.level==='confirm').map(row=>row.text);
     const outstanding=officeActionItems(state,draft,0).rows.filter(row=>row.tone!=='optional').map(row=>row.title+' · '+row.detail);
     const warnings=[...new Set([...confirmations,...outstanding])];
-    if(warnings.length&&!window.confirm(warnings.join('\n')+'\n\n월간 운영을 그대로 진행할까요?'))return;
-    window.scrollTo(0,0);
+    if(prebattleUI.hasUnsaved())warnings.unshift('저장하지 않은 전술 편성이 있습니다. 저장된 편성으로 진행합니다.');
+    const openOffers=(state.incoming?.offers??[]).filter(offer=>offer.status==='open');
+    if(openOffers.length&&!warnings.some(row=>row.startsWith('받은 이적 제안')))warnings.push('받은 이적 제안 '+openOffers.length+'건이 열려 있습니다.');
     const conquest=attack.length===8?{zone:draft.zone,setup:attack.map(id=>({id}))}:null;
-    request('month',{season:state.season,week:state.week,assignment:{group_mode:true,training:ids('training'),rest:ids('rest'),
-      long_orders,long_actions,elite_order,defense,attack:conquest,unfilled_attack:conquest?0:attack.length}});
+    confirmMonthlyProgress(warnings,()=>{
+      window.scrollTo(0,0);
+      request('month',{season:state.season,week:state.week,assignment:{group_mode:true,training:ids('training'),rest:ids('rest'),
+        long_orders,long_actions,elite_order,defense,attack:conquest,unfilled_attack:conquest?0:attack.length}});
+    });
   };
   update();
 }
@@ -2248,7 +2340,12 @@ function showScout(info, selectedSeller=null) {
   scoutCompare=scoutCompare.filter(id=>info.candidates.some(f=>f.id===id));
   panel().innerHTML=`<section class="wood">${transferCenter.summary(state)}<h3>타 문파 스카우트</h3>
     ${transferCenter.purposeBar(scoutPurpose)}
-    <details class="transfer-filters"><summary>세부 필터와 정렬</summary><div class="scout-filters">
+    <div class="controls market-quick-controls">
+      <label><input id="scout-watch-only" type="checkbox"> 관심 매물만</label>
+      <label><input id="scout-contract-ending" type="checkbox"> 시즌 말 계약 만료</label>
+      <button type="button" id="scout-price-order">낮은 이적료순</button>
+    </div>
+    <details class="transfer-filters" ${scoutPreferences.expanded?'open':''}><summary>세부 필터와 정렬</summary><div class="scout-filters">
       <label>문파<select id="seller"><option value="">전체 문파</option>${info.sects.map(s=>`<option value="${s.id}">${s.tier}부 · ${escapeText(s.name)}</option>`).join('')}</select></label>
       <label>포지션<select id="scout-role"><option value="">전체 역할</option>${roles.map(r=>`<option>${r}</option>`).join('')}</select></label>
       <label>현재 전력 이상<input id="min-ca" type="number" min="0" max="200" placeholder="제한 없음"></label>
@@ -2268,13 +2365,15 @@ function showScout(info, selectedSeller=null) {
   if(selectedSeller!==null)get('seller').value=String(selectedSeller);
   let page=selectedSeller!==null?0:scoutPage;
   function update() {
-    for(const id of ['seller','scout-role','min-ca','min-pa','max-fee','max-wage','max-age','scout-available']){const input=get(id);scoutPreferences[id]=input.type==='checkbox'?input.checked:input.value;}
+    for(const id of ['seller','scout-role','min-ca','min-pa','max-fee','max-wage','max-age','scout-available','scout-watch-only','scout-contract-ending']){const input=get(id);scoutPreferences[id]=input.type==='checkbox'?input.checked:input.value;}
     const seller=get('seller').value, role=get('scout-role').value;
     const max=id=>get(id).value===''?Infinity:Number(get(id).value);
     const filtered=sortMembers('scout',info.candidates.filter(f=>(seller===''||f.seller===Number(seller))&&(!role||f.role===role)
       && f.ca>=Number(get('min-ca').value)&&f.pa>=Number(get('min-pa').value)
       && f.estimate<=max('max-fee')&&f.wage<=max('max-wage')&&f.age<=max('max-age')
-      && (!get('scout-available').checked||!f.locked)),'pa');
+      && (!get('scout-available').checked||!f.locked)
+      && (!get('scout-watch-only').checked||transferCenter.watchlist().has(f.id))
+      && (!get('scout-contract-ending').checked||f.contract_end<=state.season)),'pa');
     const rows=transferCenter.purposeRows(filtered,scoutPurpose,needs);
     const highlighted=scoutPurpose==='all'?candidateRecommendations(rows.filter(f=>!f.locked),needs):
       new Set(rows.filter(f=>!f.locked).slice(0,3).map(f=>f.id));
@@ -2296,7 +2395,7 @@ function showScout(info, selectedSeller=null) {
         <details><summary>소속·계약·상세 능력치</summary><p>${escapeText(sects.get(f.seller)?.name)} · ${f.contract_end}시즌 말 계약 만료</p>
           <div class="market-mini-attrs">${MARKET_STATS.map(key=>`<span>${MARKET_STAT_NAMES[key]} <b>${f.attrs[key]}</b></span>`).join('')}</div></details>
         <div class="market-actions"><label><input type="checkbox" data-scout-compare="${f.id}" ${scoutCompare.includes(f.id)?'checked':''}>비교 담기</label>
-          <button class="primary" type="button" data-negotiate="${f.id}" ${f.locked||info.market_closed?'disabled':''}>${live?'협상 이어가기':'예상 조건 보기'}</button></div></article>`;
+          ${transferCenter.watchButton(f.id)}<button class="primary" type="button" data-negotiate="${f.id}" ${f.locked||info.market_closed?'disabled':''}>${live?'협상 이어가기':'예상 조건 보기'}</button></div></article>`;
     }).join(''):uiStateMessage('empty','조건에 맞는 이적 후보가 없습니다.','영입 목적이나 필터를 바꿔 보세요.');
     get('scout-list').querySelectorAll('[data-negotiate]').forEach(button=>button.onclick=()=>
       showOffer(info,rows.find(f=>f.id===Number(button.dataset.negotiate))));
@@ -2307,6 +2406,7 @@ function showScout(info, selectedSeller=null) {
       else scoutCompare=scoutCompare.filter(value=>value!==id);
       compare();
     });
+    transferCenter.bindWatch(get('scout-list'),update);
     bindPortraits();
   }
   function compare(){
@@ -2332,6 +2432,14 @@ function showScout(info, selectedSeller=null) {
     update();
   });
 
+  panel().querySelector('.transfer-filters').ontoggle=event=>scoutPreferences.expanded=event.target.open;
+  get('scout-watch-only').onchange=get('scout-contract-ending').onchange=()=>{page=0;update();};
+  get('scout-price-order').onclick=()=>{
+    const sort=panel().querySelector('[data-sort-list="scout"] select');
+    if(sort){sort.value='estimate';sort.dispatchEvent(new Event('change'));}
+    const direction=panel().querySelector('[data-sort-list="scout"] button');
+    if(direction&&/내림/.test(direction.textContent))direction.click();
+  };
   get('scout-prev').onclick=()=>{page--;update();};
   get('scout-next').onclick=()=>{page++;update();};
   get('offer').addEventListener('close',()=>{if(currentTab==='scout'&&get('scout-list'))update();});

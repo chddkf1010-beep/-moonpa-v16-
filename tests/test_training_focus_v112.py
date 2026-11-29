@@ -98,6 +98,13 @@ class TrainingFocusV112(unittest.TestCase):
         self.assertEqual(restored.member_detail(member.fid)['training_focus']['focus'],'ranged')
         self.assertEqual(dashboard.dashboard(restored,'attack')['members'][0]['focus']['focus'],
                          focus.get(restored.world,dashboard.dashboard(restored,'attack')['members'][0]['id']))
+        with self.assertRaises(ValueError):
+            focus.undo_one(restored,member.fid,'attack',None,restored.season,restored.week)
+        focus.undo_one(restored,member.fid,result['current'],result['previous_override'],
+                       restored.season,restored.week)
+        self.assertEqual(focus.get(restored.world,member.fid),'balanced')
+        self.assertNotIn(member.fid,restored.world.training_focus)
+
 
     def test_input_validation_and_locking_atomicity(self):
         g=self.g

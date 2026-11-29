@@ -45,6 +45,10 @@ def handle(path, raw_payload):
     if path == 'growth_focus_set':
         result=game.set_training_focus(body['id'],body['focus'])
         return json.dumps(dict(result=result,detail=game.member_detail(body['id']),state=game.overview()),ensure_ascii=False)
+    if path == 'growth_focus_undo':
+        import moonpa_training_focus as focus
+        focus.undo_one(game,body['id'],body['expected'],body['previous'],body['season'],body['week'])
+        return json.dumps(dict(detail=game.member_detail(body['id']),state=game.overview()),ensure_ascii=False)
     if path == 'growth_focus_batch':
         result=training_focus.set_many(game,body['ids'],body['focus'],body['season'],body['week'])
         return json.dumps(dict(result=result,state=game.overview()),ensure_ascii=False)

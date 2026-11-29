@@ -260,6 +260,7 @@ class Campaign:
                                  lv=f.lv, xp=f.xp, contract_end=f.contract_end, injured=f.injured,
                                  focus_name=training_focus.TRAINING_FOCUSES[training_focus.get(self.world,f.fid)][0],
                                  skills=unlocked(f), equipped=equipment(f), slots=available_skill_slots(f.lv),
+                                 skill_points=max(0,f.lv-1+self.world.kiyun_manuals.get(f.fid,0)-sum(f.mastery.values())),
                                  recommended=f.fid in ready, squad=f.development.squad) for f in self.guild.fighters],
                     missions=[dict(id=i, name=name, people=3,
                                    cost=economy.TIERS[self.guild.tier]['mission_cost'],
