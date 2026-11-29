@@ -530,6 +530,7 @@ async function playActions(b, from, token) {
   if (valid()) render();
 }
 function applyLoadedGame(loaded) {
+  shownMonthlySettlement=null; // A loaded save may contain an unacknowledged settlement.
   playback++; // Cancel pending combat animations from a different save.
   state=loaded;
   currentTab='office';
