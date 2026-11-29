@@ -45,6 +45,9 @@ def handle(path, raw_payload):
     if path == 'growth_focus_set':
         result=game.set_training_focus(body['id'],body['focus'])
         return json.dumps(dict(result=result,detail=game.member_detail(body['id']),state=game.overview()),ensure_ascii=False)
+    if path == 'growth_focus_batch':
+        result=training_focus.set_many(game,body['ids'],body['focus'],body['season'],body['week'])
+        return json.dumps(dict(result=result,state=game.overview()),ensure_ascii=False)
     if path == 'growth_focus_preview':
         return json.dumps(game.preview_training_focus(body.get('mode','attack'),body.get('overwrite',False)),ensure_ascii=False)
     if path == 'growth_focus_auto':
