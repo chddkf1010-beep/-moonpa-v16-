@@ -24,9 +24,43 @@ function placeTacticalMember(entries, index, row, member) {
   return next;
 }
 
+function tacticalChecklist(plan,roster,enemy,mode,dirty){
+  const rows=[], slots=plan.formation??[], filled=slots.map((e,i)=>({e,i,f:roster.find(f=>f.id===e.id)})).filter(x=>x.e.id);
+  const add=(tone,text,indices=[])=>rows.push({tone,text,indices});
+  const ids=new Set(filled.map(x=>x.e.id));
+  add(filled.length===8&&ids.size===8?'ok':'error',`${ids.size}/8명 편성${ids.size!==filled.length?' · 중복 인원 있음':''}`,slots.map((e,i)=>!e.id?i:null).filter(i=>i!==null));
+  const unavailable=filled.filter(x=>!x.f||!x.f.available);
+  add(unavailable.length?'error':'ok',unavailable.length?`출전 불가 ${unavailable.length}명 · ${unavailable.map(x=>x.f?.name??x.e.id).join(', ')}`:'편성 문파원 출전 가능',unavailable.map(x=>x.i));
+  const front=filled.filter(x=>x.e.row==='front'),back=filled.filter(x=>x.e.row==='back');
+  if(front.length<2||front.length>5)add('error',`전열 ${front.length}명 · 2~5명 필요`,front.map(x=>x.i));
+  else add('ok',`전열 ${front.length}명 · 후열 ${back.length}명`);
+  if(filled.length&&!back.some(x=>x.f?.role_id===4))add('warning','후열에 치유형 문파원이 없습니다.',back.map(x=>x.i));
+  if(mode==='defense'&&filled.length&&!front.some(x=>x.f?.role_id===0))add('warning','방어전 전열에 수호형 문파원이 없습니다.',front.map(x=>x.i));
+  const empty=filled.filter(x=>!x.e.skills?.length);
+  if(empty.length)add('warning',`무공 미장착 ${empty.length}명 · ${empty.map(x=>x.f?.name??x.e.id).join(', ')}`,empty.map(x=>x.i));
+  const overflow=filled.filter(x=>x.f&&(x.e.skills?.length??0)>x.f.slots);
+  if(overflow.length)add('error',`무공 슬롯 초과 ${overflow.length}명`,overflow.map(x=>x.i));
+  const locked=filled.filter(x=>x.f&&(x.e.skills??[]).some(k=>!x.f.skills?.some(sk=>sk.id===k)));
+  if(locked.length)add('error',`미습득 또는 사용할 수 없는 무공 ${locked.length}명`,locked.map(x=>x.i));
+  if(filled.length&&!empty.length&&!overflow.length&&!locked.length)add('ok','장착 무공 및 슬롯 정상');
+  const roles=new Map();for(const x of filled)if(x.f){const role=x.f.role_id;roles.set(role,[...(roles.get(role)??[]),x]);}
+  for(const group of roles.values())if(group.length>=4)add('warning',`${group[0].f.role} 역할 ${group.length}명 · 역할 편중 확인`,group.map(x=>x.i));
+  if(!ids.has(plan.captain)||!ids.has(plan.deputy)||plan.captain===plan.deputy)add('error','대장·부대장 지정을 확인하세요.');
+  const rivals=enemy?.members??[];
+  if(filled.length===8&&filled.every(x=>Number.isFinite(x.f?.ca))&&rivals.length&&rivals.every(x=>Number.isFinite(x.ca))){
+    const own=filled.reduce((n,x)=>n+x.f.ca,0)/8,opp=rivals.reduce((n,x)=>n+x.ca,0)/rivals.length;
+    if(opp>0){const delta=(own-opp)/opp*100;add(delta<=-10?'warning':'ok',`평균 CA ${own.toFixed(1)} 대 ${opp.toFixed(1)} · 상대 대비 ${delta>=0?'+':''}${delta.toFixed(1)}%`);}
+  }
+  add(dirty?'warning':'ok',dirty?'저장되지 않은 편성 변경이 있습니다.':'저장되지 않은 변경 없음');
+  return rows;
+}
+
 const prebattleUI=(()=>{
   let view=null,plan=null,diagnosis=null,comparison=null,picked=null,baseFormation=[],briefing='',dirty=false;
   const openSkills=new Set(), skillFilters=new Map();
+  let undo=null,problemOnly=false;
+  const remember=()=>{undo={plan:clone(plan),dirty,diagnosis:clone(diagnosis),comparison:clone(comparison),briefing};};
+  function revert(){if(!undo)return;({plan,dirty,diagnosis,comparison,briefing}=undo);undo=null;picked=null;render();notice('최근 편성 변경을 되돌렸습니다.');}
   const clone=value=>JSON.parse(JSON.stringify(value));
   const selected=()=>plan.formation.filter(x=>Number.isInteger(x.id)&&x.id>0);
   const roster=()=>view?.roster||[];
@@ -40,7 +74,7 @@ const prebattleUI=(()=>{
       diagnosis=view.diagnosis;comparison=null;picked=null;
       baseFormation=clone(plan.formation);
       briefing=view.briefing||'수동 편성 또는 부문주 자동편성을 진행하세요.';
-      dirty=false;
+      dirty=false;undo=null;problemOnly=false;
       render();
     });
   }
@@ -82,6 +116,8 @@ const prebattleUI=(()=>{
     const candidates=sortMembers('warroom-own',roster().filter(x=>x.available));
     const lanes=tacticalSlots(plan.formation);
     const current=data().formation;
+    const checklist=tacticalChecklist(plan,roster(),view.enemy,view.mode,dirty);
+    const problemSlots=new Set(checklist.filter(row=>row.tone!=='ok').flatMap(row=>row.indices));
     const kits=formation=>JSON.stringify(formation.filter(entry=>entry.id)
       .map(entry=>[entry.id,entry.skills]).sort((a,b)=>a[0]-b[0]));
     const changedSkills=kits(baseFormation)!==kits(current);
@@ -103,7 +139,7 @@ const prebattleUI=(()=>{
         </label>
         ${view.zones.length?'':`<p>이 모드에 선택할 수 있는 구역이 없습니다. 점령할 상대 구역 또는 현재 보유 구역이 필요합니다.</p>`}
       </section>
-      ${view.enemy?`<section class="wood field-board">
+      ${view.enemy?`<section class="wood pb-check-board"><div class="office-title"><h3>편성 점검</h3><span>${checklist.filter(r=>r.tone!=='ok').length}건 확인</span></div><ul>${checklist.map(row=>`<li class="pb-check-${row.tone}"><span>${row.tone==='ok'?'✓':row.tone==='error'?'!':'△'}</span> ${escapeText(row.text)}</li>`).join('')}</ul><div class="controls"><button type="button" id="pb-problems" aria-pressed="${problemOnly}" ${!problemSlots.size&&!problemOnly?'disabled':''}>${problemOnly?'전체 슬롯 보기':'문제 있는 슬롯만 보기'}</button><button type="button" id="pb-undo" ${undo?'':'disabled'}>최근 변경 되돌리기</button></div></section><section class="wood field-board">
         <div class="office-title"><h3>8대8 진형</h3><span>${members.length===8?'편성 완료':(8-members.length)+'자리 부족'}</span></div>
         <div class="field-board-grid">
           <div class="field-side field-enemy"><h4>${escapeText(view.enemy.name)}</h4>
@@ -134,7 +170,7 @@ const prebattleUI=(()=>{
             ${memberSortControl('warroom-own',{name:'이름',role:'역할',ca:'현재 전력',level:'레벨'})}
             <div class="prebattle-slots">${Array.from({length:8},(_,i)=>lanes.front.concat(lanes.back).find(slot=>slot.index===i)).map(({entry,index:i})=>{
               const f=roster().find(u=>u.id===entry.id);
-              return `<article class="prebattle-slot" data-pb-slot="${i}">
+              return `<article class="prebattle-slot ${problemSlots.has(i)?'pb-slot-problem':''}" data-pb-slot="${i}" ${problemOnly&&!problemSlots.has(i)?'hidden':''}>
                 <div class="prebattle-slot-head"><strong>${i+1}번 · ${f?escapeText(f.name):'미배치'}</strong>
                   <select data-pb-member aria-label="${i+1}번 출전 문파원">
                     <option value="">선택</option>
@@ -223,12 +259,15 @@ const prebattleUI=(()=>{
       load(view.mode,Number(zone.value));
     };
     if(!view.enemy)return;
+    root.querySelector('#pb-undo').onclick=revert;
+    root.querySelector('#pb-problems').onclick=()=>{problemOnly=!problemOnly;render();};
     bindSort(root,'warroom-own',render);
     bindSort(root,'warroom-enemy',render);
     function replace(index,row,id){
       if(busy)return;
       const member=roster().find(f=>f.id===id&&f.available);
       if(id&&!member){notice('출전 가능한 문파원을 선택하세요.');return;}
+      remember();
       plan.formation=placeTacticalMember(plan.formation,index,row,member);
       const ids=selected().map(f=>f.id);
       if(!ids.includes(plan.captain))plan.captain=ids[0]??null;
@@ -273,7 +312,7 @@ const prebattleUI=(()=>{
       const row=slot.querySelector('[data-pb-row]');
       if(row)row.onchange=e=>{
         const entry=plan.formation[index];
-        if(entry){entry.row=e.target.value;updated();}
+        if(entry&&entry.row!==e.target.value){remember();entry.row=e.target.value;updated();}
       };
       const picker=slot.querySelector('[data-pb-skill-picker]');
       if(!picker)return;
@@ -300,6 +339,7 @@ const prebattleUI=(()=>{
           error.hidden=false;
           return;
         }
+        remember();
         entry.skills=input.checked?[...entry.skills,key]:entry.skills.filter(id=>id!==key);
         openSkills.add(fighter.id);
         updated();
@@ -307,11 +347,13 @@ const prebattleUI=(()=>{
       });
     });
     root.querySelector('#pb-captain').onchange=e=>{
+      remember();
       plan.captain=Number(e.target.value)||null;
       if(plan.captain===plan.deputy)plan.deputy=selected().find(x=>x.id!==plan.captain)?.id||null;
       updated();
     };
     root.querySelector('#pb-deputy').onchange=e=>{
+      remember();
       plan.deputy=Number(e.target.value)||null;
       if(plan.captain===plan.deputy)plan.captain=selected().find(x=>x.id!==plan.deputy)?.id||null;
       updated();
@@ -323,6 +365,7 @@ const prebattleUI=(()=>{
     };
     root.querySelector('#pb-auto').onclick=()=>runMarket('prebattle_auto',
       payload(),result=>{
+        remember();
         plan=clone(result.plan);
         briefing=result.plan.briefing;
         comparison={before:result.before,after:result.diagnosis};
@@ -334,7 +377,7 @@ const prebattleUI=(()=>{
     });
     root.querySelector('#pb-save').onclick=()=>runMarket('prebattle_save',payload(),result=>{
       view=result.view;plan=clone(result.view.plan);baseFormation=clone(plan.formation);
-      diagnosis=result.diagnosis;dirty=false;
+      diagnosis=result.diagnosis;dirty=false;undo=null;problemOnly=false;
       render();notice(view.mode==='attack'?'점령대 편성을 저장했습니다. 주간 운영에서 해당 구역을 선택하고 추천 편성을 누르세요.':'8대8 방어 편성을 저장했습니다.');
     });
     root.querySelector('#pb-export').onclick=()=>runMarket('prebattle_preview',payload(),result=>{
