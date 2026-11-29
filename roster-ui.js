@@ -59,9 +59,9 @@ const rosterUI = (() => {
       (member.personal_title?' · ' + escapeText(member.personal_title):'') + '</small>' +
       (member.notable ? heroTag(member) : '') + '</span></div></th>' +
       '<td><div class="roster-power"><b>' + Number(member.ca).toFixed(1) + '</b>' +
-      meter(member.ca,'roster-ca','현재 전력') + '</div></td>' +
+      meter(member.ca,'roster-ca','현재 전력') + monthlyDeltaMarkup(monthlyMemberChange(member.id)?.ca) + '</div></td>' +
       '<td><div class="roster-power"><b>' + Number(member.pa).toFixed(1) + '</b>' +
-      meter(member.pa,'roster-pa','잠재력') + '</div></td>' +
+      meter(member.pa,'roster-pa','잠재력') + monthlyDeltaMarkup(monthlyMemberChange(member.id)?.pa) + '</div></td>' +
       '<td class="roster-gap">+' + gapOf(member).toFixed(1) +
       '<small>Lv ' + Number(member.lv) + '</small></td>' +
       '<td><span class="roster-state ' + status + '">' + escapeText(labelOf(member)) + '</span></td>' +
