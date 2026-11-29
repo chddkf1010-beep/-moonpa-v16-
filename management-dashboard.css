@@ -315,3 +315,5 @@
 .office-action-row button{flex-shrink:0}
 .campaign-hud .hud-power,.campaign-hud .hud-rank,.campaign-hud .hud-land{white-space:nowrap}
 @media(max-width:640px){.campaign-hud .hud-power,.campaign-hud .hud-forecast{display:none}.campaign-hud .hud-metric+.hud-metric{margin-inline-start:0}.campaign-hud .hud-metric{font-size:.83rem}.office-action-board .office-tasks>.office-action-row{padding:8px}}
+
+.office-settled-deltas{border-top:1px solid #ffffff18;padding:9px 0 3px;color:#c8d0c4;font-size:.82rem}.office-settled-deltas>div{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:4px}.office-settled-deltas span{white-space:nowrap}.office-settled-deltas span small{font-size:inherit}
