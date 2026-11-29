@@ -531,6 +531,7 @@ async function playActions(b, from, token) {
 }
 function applyLoadedGame(loaded) {
   rosterUI.reset(); // Do not carry selection or filters into a different save.
+  resetOfficeNotices(); // Prevent notices from leaking between loaded saves.
   shownMonthlySettlement=null; // A loaded save may contain an unacknowledged settlement.
   playback++; // Cancel pending combat animations from a different save.
   state=loaded;
