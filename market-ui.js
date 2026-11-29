@@ -133,7 +133,7 @@ const marketUI=(()=>{
     </div>`;
   }
   function show(data){
-    market=data;page=0;
+    market=data; // Keep current page; render clamps it to the available results.
     selectedCompareIds=selectedCompareIds.filter(id=>market.candidates.some(x=>x.id===id));
     if(baselineMemberId&&!market.team.members.some(x=>x.id===baselineMemberId))
       baselineMemberId=null;
@@ -342,7 +342,7 @@ const marketUI=(()=>{
     root.querySelector('#market-reset').onclick=clearFilters;
     root.querySelector('#market-start-season')?.addEventListener('click',advancePhase);
   }
-  return {observe,unreadCount,banner,bindBanner,show,filterCandidates:marketFilterCandidates,counts:marketRarityCounts};
+  return {observe,unreadCount,banner,bindBanner,show,resetNavigation:()=>{market=null;selectedCompareIds=[];baselineMemberId=null;compareResult=null;lastArrivalIds=[];purpose='all';page=0;filters.rarity='all';filters.role='all';filters.minCA=filters.maxCA=filters.minPA=filters.maxPA=filters.minGap='';filters.eligibleOnly=false;filters.sort='pa';filters.ascending=false;for(const key of MARKET_STATS)filters.ranges[key]={min:'',max:''};},filterCandidates:marketFilterCandidates,counts:marketRarityCounts};
 })();
 if(typeof module!=='undefined'){
   module.exports={marketFilterCandidates,marketRarityCounts,MARKET_STATS};
