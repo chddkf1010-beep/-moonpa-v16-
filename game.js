@@ -37,7 +37,7 @@ const screen = document.querySelector('#screen');
 const error = document.querySelector('#error');
 let state, busy = false, playback = 0, speed = 1;
 let saveManager = null;
-const engine = new Worker(new URL('engine-worker.mjs?v=full-roster-dual-presets2-contract-renewal1-negotiation1-market-wage1-engineboot2-v40phase1-v40phase2-v40phase3-v40phase4-v40phase6b', document.baseURI), {type:'module'});
+const engine = new Worker(new URL('engine-worker.mjs?v=full-roster-dual-presets2-contract-renewal1-negotiation1-market-wage1-engineboot2-v40phase1-v40phase2-v40phase3-v40phase4-v40phase6b-month-defense', document.baseURI), {type:'module'});
 screen.textContent = '전투 엔진 불러오는 중…';
 
 function callEngine(path, payload) {
@@ -185,7 +185,7 @@ function groupBattle(progression) {
   }
   const defense=match.kind==='defense';
   const duel=match.kind==='conquest_duel';
-  const title=match.kind==='tournament'?'시즌 무투대회 · '+match.tournamentRound:match.kind==='playoff'?'10대10 승강전':defense?'방어전':duel?(match.defenseQualifier?'공격자 예선 · 방어전':'점령지 쟁탈전'):match.contestFinal?'최종 점령전':'점령전';
+  const title=match.kind==='tournament'?'시즌 무투대회 · '+match.tournamentRound:match.kind==='playoff'?'10대10 승강전':defense?'방어전':duel?(match.defenseQualifier?'공격자 예선':'점령지 쟁탈전'):match.contestFinal?'최종 점령전':'점령전';
   const heading=title+(match.defenseTotal>1?` ${match.defenseNumber}/${match.defenseTotal}`: '');
   document.querySelector('#phase').textContent=heading;
   if(!progression){
@@ -200,7 +200,7 @@ function groupBattle(progression) {
       <p>${defense||duel?'공격대':['playoff','tournament'].includes(match.kind)?'상대':'수비대'} 평균 전력 <strong>${powerLabel(enemyPower)}</strong></p>
       <p class="muted-copy">${defense?`수비대 ${match.team.length}명 · 최대 체력`:
         `${escapeText(match.sectNames[0])} ${match.team.length}명 · 평균 전력 ${powerLabel(match.teamPower)}`}</p>
-      ${duel?'<p>승리한 공격대가 수비대와 맞붙습니다. 무승부는 평균 전력이 높은 쪽이 진출합니다.</p>':''}
+      ${duel?`<p>${match.defenseQualifier?'상대 문파끼리 겨룹니다. 최종 예선 승자 한 곳만 우리 수비대와 맞붙습니다.':'승리한 공격대가 수비대와 맞붙습니다.'} 무승부는 평균 전력이 높은 쪽이 진출합니다.</p>`:''}
       <div class="controls">
         <button type="button" class="primary" id="group-auto" aria-describedby="auto-watch">${match.observer?'전투 관전':'자동 진행'}</button>
         ${match.observer?'':'<button type="button" id="group-direct">수동 진행</button>'}

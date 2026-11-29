@@ -1571,6 +1571,13 @@ class Campaign:
                 self.week_report=summarize(run['reports'],run['month'],last_week)
                 self.month_run=None
                 return
+            # Keep each resolved defense closed through this monthly turn, even
+            # when its two-week protection would expire before month end.
+            until=self.clock+run['end_week']-self.week+1
+            for settled in run['reports']:
+                for defense in settled['briefing']['defenses']:
+                    zone=self.world.zones[defense['zone']]
+                    zone.protected_until=max(zone.protected_until,until)
             self.advance_phase('report')
             self.submit_week(self.season,self.week,self.repeat_monthly_assignment(run),
                              auto_errands=run['orders'] is None,manual_defense=True)

@@ -50,6 +50,26 @@ class TerritoryTest(unittest.TestCase):
         self.assertEqual(c.world.zones[self.home.zid].owner,c.guild.gid)
         self.assertEqual(c.world.zones[self.home.zid].protected_until,56)
         self.assertEqual(c.overview()['player_journal']['difference'],0)
+
+    def test_monthly_defense_does_not_repeat_after_save(self):
+        c=self.c; crew=[f.fid for f in self.g.fighters[:8]]
+        with self.scheduled(self.home.zid,self.rivals[:1]):
+            c.submit_month(1,1,dict(group_mode=True,defense=dict(members=crew)))
+        self.assertEqual(c.group_play['kind'],'defense')
+        c=load_save(create_save(c))
+        with self.scheduled(self.home.zid,self.rivals[:1]):
+            self.finish(c,0)
+            c.continue_month()
+        self.assertEqual(c.phase,'report')
+        self.assertIsNone(c.month_run)
+        self.assertEqual([row['zone'] for row in c.week_report['tactical_defenses']], [self.home.zid])
+        self.assertEqual(c.week_report['end_week'],4)
+        self.assertEqual(c.overview()['player_journal']['difference'],0)
+        c.advance_phase('report')
+        with self.scheduled(self.home.zid,self.rivals[:1]):
+            c.submit_month(1,5,dict(group_mode=True))
+        self.assertEqual((c.group_play['kind'],c.group_play['zone']),('defense',self.home.zid))
+
     def at_cap(self):
         c=self.c
         extra=next(z for z in self.w.zones if z.owner is None and z.tier==self.g.tier and z is not self.site)
