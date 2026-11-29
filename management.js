@@ -1576,6 +1576,7 @@ function showWeek() {
   const update=()=>{
     const {rows}=checks();
     const status=monthlyCheckStatus(rows);
+    refreshOfficeNoticeButton();
     const summary=checklist.querySelector('#month-check-summary');
     summary.innerHTML=`<strong class="month-check-${status.tone}">${status.label}</strong>
       <span>수정 필요 ${status.required.length}건 · 진행 시 확인 ${status.confirm.length}건 · 선택 ${status.optional.length}건</span>`;
@@ -2070,7 +2071,7 @@ async function runMarket(path,payload,onSuccess) {
     if(target)target.textContent=e.message;
     else notice(e.message);
   }
-  finally {busy=false;buttons.forEach(b=>b.disabled=false);}
+  finally {busy=false;buttons.forEach(b=>b.disabled=false);refreshOfficeNoticeButton();}
 }
 function showFree(market) { return marketUI.show(market); }
 
