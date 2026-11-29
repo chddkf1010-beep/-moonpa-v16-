@@ -228,14 +228,14 @@ const prebattleUI=(()=>{
               <button id="pb-auto" type="button">부문주 자동편성</button>
               <button id="pb-preview" type="button">편성 진단</button>
               <button id="pb-save" class="primary" type="button" ${view.locked?'disabled':''}>편성 저장</button>
-              <button id="pb-export" type="button">8대8 입력 JSON 내보내기</button>
+              <button id="pb-export" type="button" data-view-detail>8대8 입력 JSON 내보내기</button>
             </div>
             <p class="prebattle-brief"><strong>부문주 보고</strong> · ${escapeText(briefing)}</p>
             ${dirty?'<small>저장되지 않은 변경 사항이 있습니다.</small>':'<small>조회 화면 또는 저장된 편성입니다.</small>'}
           </section>
         </div>
         <aside class="prebattle-enemy">
-          <section class="wood"><h3>상대 정보 · 완전 공개</h3>
+          <details class="wood operation-disclosure" data-mode-disclosure id="pb-enemy-details" ${operationViewMode()==='detail'?'open':''}><summary>상대 정보 · ${escapeText(view.enemy.name)}</summary>
             <p><strong>${escapeText(view.enemy.name)}</strong> · ${view.enemy.members.length}명</p>
             <p class="muted-copy">${escapeText(view.enemy.note)}</p>
             <p class="muted-copy">상대 대장 ${escapeText(view.enemy.members.find(x=>x.id===view.enemy.captain)?.name||'')} /
@@ -250,11 +250,11 @@ const prebattleUI=(()=>{
               <p class="muted-copy">무공 세부 효과: ${f.skills.filter(sk=>f.equipped.includes(sk.id)).map(sk=>
                 escapeText(sk.name)+' (내공 '+sk.cost+', 대기 '+sk.cooldown+', 위력 '+sk.power+')').join(' / ')}</p>
             </details>`).join('')}</div>
-          </section>
+          </details>
         </aside>
       </div>`:''}
       <section class="wood prebattle-foot">
-        <h3>엔진 연결 상태</h3><p>${escapeText(view.note)}</p>
+        <h3>연무장</h3><p data-view-detail>${escapeText(view.note)}</p>
         <p class="muted-copy">연무장은 모든 문파원(부상·다른 임무 배치 포함)을 불러오고 점령전과 방어전 전술을 각각 저장합니다. 출전 8명·진형·대장·부대장·문파 무공 2종을 설정할 수 있습니다. 연습 전투는 재정·경험치·점령 상태에 영향을 주지 않습니다.</p>
         <button type="button" class="primary" id="pb-arena" ${view.locked?'disabled':''}>연무장에서 전술 설정·저장</button>
       </section>
