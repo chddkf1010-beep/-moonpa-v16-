@@ -59,9 +59,9 @@ async function request(path, data) {
   error.textContent = '';
   const enabled = [...screen.querySelectorAll('button')].filter(button=>!button.disabled);
   enabled.forEach(button => button.disabled = true);
-  const monthlyButton=path==='month'?screen.querySelector('#top-week'):null;
-  const monthlyLabel=monthlyButton?.textContent;
-  if(monthlyButton)monthlyButton.textContent='월간 운영 처리 중…';
+  const monthlyButtons=path==='month'?[...screen.querySelectorAll('#top-week,#mobile-month-primary')]:[];
+  const monthlyLabels=monthlyButtons.map(button=>button.textContent);
+  monthlyButtons.forEach(button=>button.textContent='월간 운영 처리 중…');
   const from = state?.battle?.frames.length ?? 0;
   try {
     state = await callEngine(path, data);
@@ -70,7 +70,7 @@ async function request(path, data) {
     const target = screen.querySelector('#contract-error') || error;
     target.textContent = e.message;
     enabled.forEach(button => button.disabled = false);
-    if(monthlyButton)monthlyButton.textContent=monthlyLabel;
+    monthlyButtons.forEach((button,index)=>button.textContent=monthlyLabels[index]);
     return;
   } finally {
     busy = false;
@@ -177,7 +177,7 @@ function groupBattle(progression) {
   const match=state.group_play;
   if(match.captureChoice){
     const c=match.captureChoice;
-    screen.innerHTML=`<dialog class="wood battle-choice"><h2>점령 승리 · 거점 처리</h2><p>${siteName(c.zone,match.zoneName)} 점령에 성공했습니다. 보유 한도 ${c.cap}곳에 도달했습니다.</p><p>기존 거점을 교체하거나 신규 거점을 중립화하세요. 기존 거점을 포기하는 경우에도 중립 수비대가 배치됩니다.</p><label>포기할 기존 거점 <select id="capture-release">${c.replaceable.map(z=>`<option value="${z.id}">${escapeText(z.name)} · 가치 ${z.value}냥</option>`).join('')}</select></label><div class="controls"><button class="primary" id="capture-replace">선택한 거점 교체</button><button id="capture-abandon">신규 거점 포기</button></div></dialog>`;
+    screen.innerHTML=`<dialog class="wood battle-choice"><h2>점령 승리 · 거점 처리</h2><p>${siteName(c.zone,match.zoneName)} 점령에 성공했습니다. 보유 한도 ${c.cap}곳에 도달했습니다.</p><p>기존 거점을 교체하거나 신규 거점을 중립화하세요. 기존 거점을 포기하는 경우에도 중립 수비대가 배치됩니다.</p><label>포기할 기존 거점 <select id="capture-release">${c.replaceable.map(z=>`<option value="${z.id}">${escapeText(z.name)} · 가치 ${z.value}냥</option>`).join('')}</select></label><div class="controls"><button class="primary" id="capture-replace">선택한 거점 교체</button><button id="capture-abandon" class="action-destructive">신규 거점 포기</button></div></dialog>`;
     const dialog=screen.querySelector('dialog');dialog.addEventListener('cancel',event=>event.preventDefault());dialog.showModal();
     screen.querySelector('#capture-replace').onclick=()=>request('capture_resolve',{match:match.match,choice:'replace',release_zone:Number(screen.querySelector('#capture-release').value)});
     screen.querySelector('#capture-abandon').onclick=()=>request('capture_resolve',{match:match.match,choice:'abandon'});

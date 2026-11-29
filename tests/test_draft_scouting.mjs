@@ -9,8 +9,8 @@ const end = source.indexOf('function showOpening(');
 assert.ok(start > -1 && end > start, 'draft helpers must stay above showOpening');
 const data = new Map();
 const localStorage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};
-const {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences} = new Function('window',
-  source.slice(start, end) + '\nreturn {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences};')({localStorage});
+const {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences,draftCandidateCard} = new Function('window','number','money','escapeText','portrait',
+  source.slice(start, end) + '\nreturn {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences,draftCandidateCard};')({localStorage},String,n=>n+'냥',String,()=>'');
 
 const fighter = (id, role_id, ca) => ({id, role_id, ca, name: 'F' + id});
 const lineup = {size:8, role_counts:[3,2,0,1,0,2], role_needs:[0,0,4,1,5,0]};
@@ -70,4 +70,13 @@ test('draft choices persist with safe defaults for invalid browser preferences',
   assert.deepEqual(readDraftPreferences(),{role:'all',needOnly:false,key:'pa',ascending:false});
   data.set('moonpa.draft.preferences.v1','corrupt');
   assert.deepEqual(readDraftPreferences(),{role:'all',needOnly:false,key:'pa',ascending:false});
+});
+
+
+test('candidate card exposes comparable values and preserves the draft pick control',()=>{
+  const row={id:23,name:'온청',age:17,role:'치유형',role_id:4,need:5,ca:84,pa:162,wage:12};
+  const html=draftCandidateCard(row,draftRoleNeeds(lineup).counts,true);
+  assert.match(html,/현재 전력<\/dt><dd>84[\s\S]*잠재력<\/dt><dd>162[\s\S]*주급<\/dt><dd>12냥/);
+  assert.match(html,/우선 보강[\s\S]*주력 8인에 치유 없음/);
+  assert.match(html,/data-pick="23"[^>]*disabled/);
 });

@@ -113,7 +113,7 @@ const transferTalkUI=(()=>{
         actions.append(edit);
       }
       if(!ended&&count){
-        const reject=document.createElement('button');reject.type='button';
+        const reject=document.createElement('button');reject.type='button';reject.className='action-destructive';
         reject.textContent='역제안 거절 · 협상 종료';
         reject.addEventListener('click',()=>runMarket('transfer_bargain_decline',
           {...context,revision:data.revision},render));

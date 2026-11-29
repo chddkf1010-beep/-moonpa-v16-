@@ -1,6 +1,6 @@
 /* Roster-only management view. Assignment controls stay in monthly planning. */
 const rosterUI = (() => {
-  const defaults = () => ({query:'',role:'all',rarity:'all',status:'all',caMin:'',paMin:'',gapMin:'',sort:'ca',density:'comfortable'});
+  const defaults = () => ({query:'',role:'all',rarity:'all',status:'all',caMin:'',paMin:'',gapMin:'',sort:'ca',density:'comfortable',view:'all'});
   let filters = defaults();
   const gapOf = member => Math.max(0,Number(member.pa)-Number(member.ca));
   const stateOf = member => member.expedition ? 'expedition' : member.injured ? 'injured' : 'ready';
@@ -58,17 +58,33 @@ const rosterUI = (() => {
       '<td><button type="button" class="roster-detail-button" data-roster-detail="' + Number(member.id) +
       '" aria-label="' + escapeText(member.name) + ' 상세 보기">상세</button></td></tr>';
   }
+  function roleGroups(rows,season) {
+    const groups=new Map();
+    for(const member of rows){
+      if(!groups.has(member.role))groups.set(member.role,{role:member.role,id:member.role_id,members:[],expiring:0});
+      const group=groups.get(member.role);
+      group.members.push(member);
+      if(member.contract_end<=season)group.expiring++;
+    }
+    return [...groups.values()].sort((a,b)=>(a.id??99)-(b.id??99)||a.role.localeCompare(b.role,'ko'));
+  }
   function rowsMarkup(roster,season) {
     const rows = filterRows(roster);
-    return '<p class="roster-result-count" aria-live="polite">검색 결과 <strong>' + rows.length +
-      '</strong>명 / 전체 ' + roster.length + '명</p>' +
-      '<div class="table-scroll roster-rich-scroll"><table class="roster-rich-table ' +
+    const count='<p class="roster-result-count" aria-live="polite">검색 결과 <strong>' + rows.length +
+      '</strong>명 / 전체 ' + roster.length + '명</p>';
+    if(!rows.length)return count+uiStateMessage('empty',
+      roster.length?'조건에 맞는 문파원이 없습니다.':'등록된 문파원이 없습니다.',
+      roster.length?'다른 역할이나 검색어를 선택하세요.':'시장에서 문파원을 영입하면 명부에 표시됩니다.',
+      roster.length?'<button type="button" class="action-destructive" data-roster-reset>필터 초기화</button>':'');
+    const bodies=filters.view==='role'?roleGroups(rows,season).map(group=>
+      '<tbody class="roster-role-group"><tr><th scope="rowgroup" colspan="8">' + escapeText(group.role) +
+      ' <span>' + group.members.length + '명 · 이번 시즌 계약 종료 ' + group.expiring + '명</span></th></tr>' +
+      group.members.map(member=>row(member,season)).join('') + '</tbody>').join(''):
+      '<tbody>'+rows.map(member=>row(member,season)).join('')+'</tbody>';
+    return count+'<div class="table-scroll roster-rich-scroll"><table class="roster-rich-table ' +
       (filters.density === 'compact' ? 'compact' : 'comfortable') +
       '"><thead><tr><th>문파원</th><th>현재 전력</th><th>잠재력</th><th>성장 여지</th>' +
-      '<th>상태</th><th>계약</th><th>봉록</th><th>상세</th></tr></thead><tbody>' +
-      (rows.length?rows.map(member=>row(member,season)).join('') :
-        '<tr><td colspan="8" class="roster-no-results">조건에 맞는 문파원이 없습니다. 필터를 조정하세요.</td></tr>') +
-      '</tbody></table></div>';
+      '<th>상태</th><th>계약</th><th>봉록</th><th>상세</th></tr></thead>'+bodies+'</table></div>';
   }
   function render(roster,season) {
     const injured=roster.filter(m=>m.injured).length;
@@ -78,7 +94,7 @@ const rosterUI = (() => {
     const roles=[...new Set(roster.map(m=>m.role))].sort((a,b)=>a.localeCompare(b,'ko'));
     return '<section class="wood roster-board" id="roster-board">' +
       '<header class="roster-board-head"><div><small>제자 성장 · 인재 관리</small><h2>문파원 명부</h2>' +
-      '<p class="muted-copy">현재 전력과 잠재력은 실제 게임 수치입니다. 피로도·충성도는 아직 게임에 없는 능력치이므로 표시하지 않습니다.</p></div>' +
+      '</div>' +
       '<button type="button" id="roster-open-growth">주력 8인 육성</button></header>' +
       '<div class="roster-summary">' +
       '<div><small>전체 인원</small><strong>' + roster.length + '명</strong></div>' +
@@ -102,7 +118,10 @@ const rosterUI = (() => {
       '<div class="roster-toolbar-bottom"><span role="group" aria-label="명부 밀도">' +
       '<button type="button" data-roster-density="comfortable" aria-pressed="' + (filters.density==='comfortable') + '">기본 보기</button>' +
       '<button type="button" data-roster-density="compact" aria-pressed="' + (filters.density==='compact') + '">압축 보기</button></span>' +
-      '<button type="button" id="roster-reset">필터 초기화</button></div></div>' +
+      '<span role="group" aria-label="명부 구성">' +
+      '<button type="button" data-roster-view="all" aria-pressed="' + (filters.view==='all') + '">전체</button>' +
+      '<button type="button" data-roster-view="role" aria-pressed="' + (filters.view==='role') + '">역할별</button></span>' +
+      '<button type="button" id="roster-reset" class="action-destructive" data-roster-reset>필터 초기화</button></div></div>' +
       '<div id="roster-results">' + rowsMarkup(roster,season) + '</div></section>';
   }
   function bind(root,roster,season) {
@@ -112,6 +131,8 @@ const rosterUI = (() => {
       container.querySelector('#roster-results').innerHTML=rowsMarkup(roster,season);
       container.querySelectorAll('[data-roster-density]').forEach(button =>
         button.setAttribute('aria-pressed',String(button.dataset.rosterDensity===filters.density)));
+      container.querySelectorAll('[data-roster-view]').forEach(button =>
+        button.setAttribute('aria-pressed',String(button.dataset.rosterView===filters.view)));
       bindPortraits();
     };
     container.querySelector('[data-roster-query]').addEventListener('input',event=>{
@@ -133,11 +154,18 @@ const rosterUI = (() => {
       }
       const density=event.target.closest('[data-roster-density]');
       if (density){filters.density=density.dataset.rosterDensity;redraw();return;}
-      if (event.target.closest('#roster-reset')){filters=defaults();showRoster();return;}
+      const view=event.target.closest('[data-roster-view]');
+      if (view){filters.view=view.dataset.rosterView;redraw();return;}
+      if (event.target.closest('[data-roster-reset]')){
+        filters={...defaults(),view:filters.view,density:filters.density};
+        showRoster();
+        root.querySelector('#roster-reset')?.focus({preventScroll:true});
+        return;
+      }
       if (event.target.closest('#roster-open-growth')){
         currentTab='growth';management();
       }
     });
   }
-  return {render,bind,filterRows,reset:()=>{filters=defaults();}};
+  return {render,bind,filterRows,roleGroups,reset:()=>{filters=defaults();}};
 })();

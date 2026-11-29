@@ -126,7 +126,7 @@ const marketUI=(()=>{
         </select></label>
         <button type="button" id="market-sort-dir">${filters.ascending?'오름차순':'내림차순'}</button>
         <label class="market-eligible"><input type="checkbox" id="market-eligible" ${filters.eligibleOnly?'checked':''}>지금 영입 가능한 후보만</label>
-        <button type="button" id="market-reset">조건 초기화</button>
+        <button type="button" id="market-reset" class="action-destructive">조건 초기화</button>
       </div>
       <small class="muted-copy">낭인 PA는 정찰로 관측한 추정치이며 실제 숨겨진 잠재력을 공개하지 않습니다. 다른 조건과 모두 AND로 결합됩니다.</small>
     </div>`;
@@ -225,7 +225,7 @@ const marketUI=(()=>{
           <button type="button" class="market-hire">영입</button></div>`:
           `<small>${esc(decisions[f.reason]||'영입 불가')}</small>`}</div></td>
     </tr>`).join(''):
-    '<tr><td colspan="9" class="market-empty">설정한 조건에 맞는 낭인이 없습니다. 필터를 완화하거나 조건 초기화를 눌러 보세요.</td></tr>';
+    `<tr><td colspan="9" class="market-empty">${uiStateMessage('empty','설정한 조건에 맞는 낭인이 없습니다.','조건을 완화하거나 초기화해 보세요.')}</td></tr>`;
     root.querySelectorAll('[data-market-compare]').forEach(input=>input.onchange=e=>{
       const id=Number(e.target.dataset.marketCompare);
       if(e.target.checked){
@@ -251,14 +251,14 @@ const marketUI=(()=>{
     const root=panel()?.querySelector('#market-compare-panel');
     if(!root)return;
     if(!selectedCompareIds.length){
-      root.innerHTML='<section class="market-comparison-empty"><strong>후보 비교</strong> · 위 표에서 낭인을 1~3명 선택하면 현재 8인 출전진과 비교합니다.</section>';
+      root.innerHTML=uiStateMessage('empty','비교할 후보를 선택하세요.','위 표에서 낭인을 1~3명 선택하면 현재 8인 출전진과 비교합니다.');
       return;
     }
     const available=selectedCompareIds.map(id=>market.candidates.find(x=>x.id===id)).filter(Boolean);
     const team=market.team;
     root.innerHTML=`<section class="market-comparison">
       <div class="office-title"><h3>낭인 후보 비교 · ${available.length}/3명</h3>
-        <button type="button" id="market-compare-clear">비교 비우기</button></div>
+        <button type="button" id="market-compare-clear" class="action-destructive">비교 비우기</button></div>
       <label>교체 기준 문파원 <select id="market-baseline">
         <option value="">자동 추천 · 같은 역할이나 전후열 최저 전력 우선</option>
         ${team.members.map(f=>`<option value="${f.id}" ${baselineMemberId===f.id?'selected':''}>${esc(f.name)}

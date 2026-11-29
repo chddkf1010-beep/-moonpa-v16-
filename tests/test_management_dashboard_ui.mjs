@@ -12,6 +12,7 @@ function harness(){
   const context={
     money:value=>Number(value).toLocaleString('ko-KR')+'냥',
     escapeText,
+    uiStateMessage:(_kind,title,detail)=>'<p>'+title+' '+detail+'</p>',
     labels:{mission_gross_reward:'임무 보상',territory_gross:'구역 수입',
       weekly_wages:'문파원 주급',facility_upkeep:'시설 유지비'},
     portrait:()=>'<span class="portrait-icon"></span>',
@@ -101,4 +102,29 @@ test('roster escapes hostile fighter names',()=>{
   const html=vm.runInContext('rosterUI.render(roster,2)',c);
   assert.match(html,/&lt;img src=x/);
   assert.doesNotMatch(html,/<img src=x onerror/);
+});
+
+
+test('role view groups filtered members and counts current-season contracts',()=>{
+  const c=harness();c.roster=roster;
+  const listeners={};
+  const results={};
+  const container={
+    querySelector(s){return s==='#roster-results'?results:{addEventListener(){}};},
+    querySelectorAll(){return [];},
+    addEventListener(name,fn){listeners[name]=fn;}
+  };
+  c.root={querySelector:()=>container};
+  vm.runInContext('rosterUI.bind(root,roster,2)',c);
+  listeners.click({target:{closest:s=>s==='[data-roster-view]'?{dataset:{rosterView:'role'}}:null}});
+  assert.match(results.innerHTML,/검술 <span>2명 · 이번 시즌 계약 종료 1명/);
+  assert.match(results.innerHTML,/수호 <span>1명 · 이번 시즌 계약 종료 1명/);
+  assert.equal([...results.innerHTML.matchAll(/data-roster-id=/g)].length,3);
+  roster.forEach(member=>assert.match(results.innerHTML,new RegExp('data-roster-detail="'+member.id+'"')));
+});
+
+test('empty roster shares the common state and describes the next action',()=>{
+  const c=harness();
+  const html=vm.runInContext('rosterUI.render([],2)',c);
+  assert.match(html,/등록된 문파원이 없습니다.*시장에서 문파원을 영입하면/);
 });
