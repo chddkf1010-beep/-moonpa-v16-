@@ -804,7 +804,7 @@ function showContractReview() {
   dialog.querySelector('#close-contract-review').onclick=advancePhase;
 }
 
-function showMember(f) {
+function showMember(f, preserveScroll=false) {
   panel().onchange=null;
   panel().innerHTML=`<div class="management-grid member-profile-layout"><section class="wood member-profile-header">
   <div class="controls"><button id="member-back">명부로</button></div>
@@ -884,17 +884,18 @@ function showMember(f) {
   const renewalForm=panel().querySelector('#member-renewal');
   if(renewalForm)bindContractForm(renewalForm,f.id,f.renewal,payload=>{
     state=payload.state;
-    showMember(payload.detail);
+    showMember(payload.detail,true);
     if(payload.result.status==='signed')notice('재계약 완료 · '+payload.detail.contract_end+'시즌 말 만료');
   });
   panel().querySelector('#member-back').onclick=()=>{currentTab=currentTab==='growth'?'growth':'roster';management();};
   panel().querySelector('#member-focus')?.addEventListener('change',event=>{
     runMarket('growth_focus_set',{id:f.id,focus:event.target.value},payload=>{
       state=payload.state;
-      showMember(payload.detail);
+      showMember(payload.detail,true);
       notice('개인 수련 방향 저장 완료');
     });
   });
+  if(!preserveScroll)window.scrollTo({top:0,behavior:'instant'});
 }
 function exposedZones() {
   return state.zones.filter(z=>z.owner===state.guild && z.protected_until<=state.operations.clock);
