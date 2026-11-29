@@ -327,6 +327,9 @@ function weeklyActions() {
   return `<div class="weekly-actions campaign-hud" aria-label="운영 현황">
     <strong class="hud-month">${state.season}시즌 · ${state.month}개월차</strong>
     <span class="hud-metric"><small>보유 은자</small><b>${money(state.cash)}</b></span>
+    <span class="hud-metric hud-land"><small>영지</small><b>${(state.world_map??state.zones).filter(z=>z.owner===state.guild).length}곳</b></span>
+    <span class="hud-metric hud-power"><small>문파원 CA 합계</small><b>${number(Math.round(state.roster.reduce((sum,f)=>sum+(Number(f.ca)||0),0)))}</b></span>
+    <span class="hud-metric hud-rank"><small>리그 순위</small><b>${state.tier}부 ${state.rank}위</b></span>
     ${state.phase==='ready'?`<button type="button" class="hud-metric hud-forecast" data-hud-finance title="수입·지출 계산 근거 보기"><small>이번 달 기본 예상 수지</small><b class="${net<0?'office-risk':'office-gain'}">${signedMoney(net)}</b></button>`:''}
     ${state.phase==='ready'&&currentTab==='week'?'<button type="button" id="top-practice">모의전</button>':''}
     ${action?`<button class="primary" type="button" id="top-week">${action.label}</button>`:''}</div>`;
@@ -988,6 +991,84 @@ function showSectProfile(data) {
   });
 }
 
+
+function officeActionItems(s,d={},unread=0){
+  const rows=[],risk=[];
+  const roster=s.roster??[],assign=d.assignments??{},clock=s.operations?.clock;
+  const ready=roster.filter(f=>!f.injured&&!f.expedition);
+  const owned=(s.world_map??s.zones??[]).filter(z=>z.owner===s.guild);
+  const exposed=owned.filter(z=>z.tier===s.tier&&Number.isFinite(z.protected_until)&&z.protected_until<=clock);
+  const guards=ready.filter(f=>assign[f.id]==='defend').length;
+  const canPlan=!s.dead&&['ready','report'].includes(s.phase);
+  if(!canPlan)return {rows,risk};
+  const add=(tone,title,detail,tab,label,focus=null,member=null)=>rows.push({tone,title,detail,tab,label,focus,member});
+  if(exposed.length&&guards!==8&&!s.tournament?.window)
+    add('warning','수비대 편성 검토',`${exposed.map(z=>z.name??'구역 '+z.id).join(' · ')} · 보호 종료 · ${guards}/8명`,'week','편성','#defense-status');
+  if(ready.length<8)add('urgent','출전 가능 인원 부족',`현재 ${ready.length}명 · 8인 편성 확인`,'roster','명부');
+  const fixed=s.treasury?.forecast?.fixed??s.operations?.fixed;
+  const debt=s.treasury?.debt??s.operations?.debt??0;
+  if(Number.isFinite(fixed)&&s.cash<fixed)add('urgent','운영자금 부족','보유 은자가 주당 고정비보다 적습니다.','office','재정','#office-finance');
+  if(debt>0)add('warning','미상환 부채',`${Number(debt).toLocaleString('ko-KR')}냥`,'office','재정','#office-finance');
+  const contracts=roster.filter(f=>f.contract_end<=s.season);
+  if(contracts.length)add(s.month===12?'urgent':s.month>=11?'warning':'optional','시즌 말 계약 만료',`${contracts.map(f=>f.name).slice(0,3).join(' · ')}${contracts.length>3?' 외 '+(contracts.length-3)+'명':''} · 총 ${contracts.length}명`,'roster','재계약','#member-renewal',contracts[0].id);
+  const bids=(s.incoming?.offers??[]).filter(o=>o.status==='open'&&o.remaining>0);
+  if(bids.length){
+    const soon=Math.min(...bids.map(o=>o.remaining));
+    add(soon<=(s.month_weeks??1)?'warning':'optional','받은 이적 제안',`${bids.length}건 · 가장 빠른 만료까지 ${soon}주`,'incoming','제안 보기');
+  }
+  const live=s.transfer_center?.live??[];
+  if(live.length)add('warning','진행 중 이적 협상',`${live.length}건 · 현재 주차 내 확정 필요`,'scout','협상 보기');
+  if(unread>0)add('optional','신규 희귀 낭인',`${unread}명 · 시장 확인`,'free','시장 보기');
+  const injured=roster.filter(f=>f.injured);
+  if(injured.length)add('warning','부상 문파원',`${injured.length}명 · 출전 가능 상태 확인`,'roster','명부');
+  const previous=new Map((s.week_report?.members??[]).map(f=>[f.id,f]));
+  for(const f of roster){
+    const reasons=[];
+    if(f.injured)reasons.push({tone:'urgent',text:`부상 ${f.injured}주 남음`,focus:null});
+    if(f.contract_end<=s.season)reasons.push({tone:s.month===12?'urgent':s.month>=11?'warning':'optional',text:'시즌 말 계약 만료',focus:'#member-renewal'});
+    const free=Number(f.slots)-(f.equipped?.length??0);
+    if(Number.isFinite(free)&&free>0&&Array.isArray(f.skills)&&f.skills.length>(f.equipped?.length??0))
+      reasons.push({tone:'warning',text:`무공 미장착 슬롯 ${free}개`,focus:'#member-martial-arts'});
+    const change=previous.get(f.id)?.ca_change;
+    if(Number.isFinite(change)&&change<0)reasons.push({tone:'optional',text:`최근 결산 CA ${change}`,focus:null});
+    if(reasons.length)risk.push({id:f.id,name:f.name,role:f.role,reasons});
+  }
+  const rank={urgent:0,warning:1,optional:2};
+  rows.sort((a,b)=>rank[a.tone]-rank[b.tone]);
+  risk.forEach(f=>f.reasons.sort((a,b)=>rank[a.tone]-rank[b.tone]));
+  risk.sort((a,b)=>rank[a.reasons[0].tone]-rank[b.reasons[0].tone]||a.id-b.id);
+  return {rows,risk};
+}
+const OFFICE_ACTION_LABELS={urgent:'우선',warning:'주의',optional:'선택'};
+function officeActionBoard(items,planning){
+  const render=row=>`<li class="office-action-row office-action-${row.tone}"><span class="office-action-copy"><small class="office-action-tone">${OFFICE_ACTION_LABELS[row.tone]}</small><strong>${escapeText(row.title)}</strong><small>${escapeText(row.detail)}</small></span>
+    <button type="button" data-office-action="${row.tab}" ${row.focus?`data-office-focus="${row.focus}"`:''} ${row.member!=null?`data-office-member="${row.member}"`:''} ${planning?'':'disabled'}>${row.label}</button></li>`;
+  const urgent=items.rows.filter(r=>r.tone==='urgent').length;
+  return `<section id="office-action-board" class="office-card office-major-card office-action-board" tabindex="-1"><div class="office-board-head"><h3>이번 달 처리할 일 <span>${items.rows.length}건</span></h3>${urgent?`<small class="office-action-urgent">우선 확인 ${urgent}건</small>`:''}</div>
+    <p class="muted-copy">현재 상태에 따라 자동 갱신됩니다. 처리 완료된 항목은 사라집니다.</p>
+    ${items.rows.length?`<ul class="office-tasks">${items.rows.map(render).join('')}</ul>`:uiStateMessage('ready','현재 확인할 일이 없습니다.','월간 배치를 확인한 뒤 진행하세요.')}</section>`;
+}
+function officeRiskBoard(items,planning){
+  const render=f=>`<li class="office-action-row office-action-${f.reasons[0].tone}"><span class="office-action-copy"><strong>${escapeText(f.name)} <small>${escapeText(f.role)}</small></strong><small>${f.reasons.map(r=>escapeText(r.text)).join(' · ')}</small></span><button type="button" data-office-action="roster" data-office-member="${f.id}" ${f.reasons[0].focus?`data-office-focus="${f.reasons[0].focus}"`:''} ${planning?'':'disabled'}>${f.reasons[0].focus==='#member-renewal'?'재계약':f.reasons[0].focus==='#member-martial-arts'?'무공 관리':'상세 보기'}</button></li>`;
+  return `<section id="office-risk-board" class="office-card office-action-board" tabindex="-1"><div class="office-board-head"><h3>관리 필요 문파원 <span>${items.risk.length}명</span></h3></div>
+  ${items.risk.length?`<ul class="office-tasks">${items.risk.slice(0,5).map(render).join('')}</ul>${items.risk.length>5?`<details class="office-more"><summary>나머지 ${items.risk.length-5}명 보기</summary><ul class="office-tasks">${items.risk.slice(5).map(render).join('')}</ul></details>`:''}`:uiStateMessage('ready','관리 필요 문파원이 없습니다.')}</section>`;
+}
+function officeActionNavigate(button){
+  if(busy||state.phase!=='ready')return;
+  const tab=button.dataset.officeAction,focus=button.dataset.officeFocus;
+  currentTab=tab;
+  if(button.dataset.officeMember!=null){
+    management();
+    runMarket('member',{id:Number(button.dataset.officeMember)},detail=>{
+      showMember(detail);if(focus)panel().querySelector(focus)?.scrollIntoView({block:'center'});
+    });
+    return;
+  }
+  management();
+  if(focus){const target=panel().querySelector(focus);if(target){if(target.tagName==='DETAILS')target.open=true;target.scrollIntoView({block:'center'});}}
+  else window.scrollTo(0,0);
+}
+
 function showOffice() {
   const report=state.week_report;
   const planning=state.phase==='ready'&&!state.dead;
@@ -999,7 +1080,6 @@ function showOffice() {
   const expiring=state.roster.filter(f=>f.contract_end===state.season);
   const exposures=exposedZones();
   const guard=ready.filter(f=>draft.assignments[f.id]==='defend').length;
-  const activeTasks=(state.long_missions||[]).filter(task=>!draft.longActions?.[task.id]);
   const holdings=(state.world_map||state.zones).filter(z=>z.owner===state.guild);
   const forecast=monthlyOfficeForecast();
   const names=new Map(state.roster.map(f=>[f.id,f]));
@@ -1023,13 +1103,7 @@ function showOffice() {
   ];
   const action=(tab,label)=>`<button type="button" data-office="${tab}">${label}</button>`;
   const unread=marketUI.unreadCount();
-  const tasks=[
-    ...(planning&&exposures.length&&guard<8?[`<li><span><strong>수비대 편성 검토</strong><small>${exposures.map(z=>siteName(z.id,z.name)).join(' · ')} · ${guard}/8명</small></span><button type="button" data-defense>편성하기</button></li>`]:[]),
-    ...(expiring.length?[`<li><details class="office-contracts"><summary><strong>계약 만료 예정 ${expiring.length}명</strong><span>계약 보기</span></summary>
-      <ul>${expiring.map(f=>`<li><button type="button" class="member-link" data-member="${f.id}">${escapeText(f.name)}</button> · ${escapeText(f.role)}</li>`).join('')}</ul></details></li>`]:[]),
-    ...(planning&&unread?[`<li><span><strong>신규 네임드 낭인 ${unread}명</strong></span>${action('free','시장 보기')}</li>`]:[]),
-    ...(planning?activeTasks.map(task=>`<li><span><strong>진행 중인 원정</strong><small>${escapeText(task.title)}</small></span><button type="button" data-expedition="${escapeText(task.id)}">선택하기</button></li>`):[])
-  ];
+  const items=officeActionItems(state,draft,unread);
   panel().innerHTML=`<div class="office-home">
     <section id="office-priority" class="office-banner office-hq" tabindex="-1">
       <div class="hq-title">${guildBadge(state.guild)}<div><h2>${escapeText(state.guild_name)} 본부</h2>
@@ -1044,11 +1118,10 @@ function showOffice() {
       ${priority?`<div class="hq-next"><div><small>지금 해야 할 일</small><strong>${priority.title}</strong><p>${priority.detail}</p></div>
         <button type="button" class="primary" data-office="${priority.tab}">${priority.action}</button></div>`:''}
     </section>
-    ${sectionLinks('운영실 섹션',[['office-priority','문파 본부'],['office-finance-section','재정'],['office-season','시즌 현황']])}
+    ${sectionLinks('운영실 섹션',[['office-priority','문파 본부'],['office-action-board','할 일'],['office-risk-board','문파원 관리'],['office-finance-section','재정'],['office-season','시즌 현황']])}
     <div class="office-summary-grid">
-      <section class="office-card office-major-card"><h3>이번 달 확인 사항</h3>
-        ${tasks.length?`<ul class="office-tasks">${tasks.join('')}</ul>`:uiStateMessage('empty','추가로 확인할 항목이 없습니다.')}
-      </section>
+      ${officeActionBoard(items,planning)}
+      ${officeRiskBoard(items,planning)}
       <section class="office-card"><h3>문파 변화</h3>
         <dl class="office-lines"><dt>출전 가능</dt><dd>${ready.length}명</dd><dt>부상</dt><dd class="${injured.length?'office-risk':''}">${injured.length}명</dd>
           ${recovered.length?`<dt>최근 결산에서 복귀</dt><dd>${recovered.length}명</dd>`:''}</dl></section>
@@ -1082,6 +1155,7 @@ function showOffice() {
           <dd>${Number.isFinite(z.weekly_net)?signedMoney(z.weekly_net)+'/주':'—'}</dd>`).join('')}</dl>`:uiStateMessage('empty','보유 영지가 없습니다.','패권지도에서 점령할 수 있는 영지를 확인하세요.')}
         <div class="office-links">${action('league','패권지도 보기')}</div></section>
     </div></div>`;
+  panel().querySelectorAll('[data-office-action]').forEach(button=>button.onclick=()=>officeActionNavigate(button));
   panel().querySelectorAll('[data-office]').forEach(button=>button.onclick=()=>{
     if(busy)return;
     currentTab=button.dataset.office;
@@ -1525,8 +1599,10 @@ function showWeek() {
     if(long_orders.length+longActive.length>2){
       notice('진행 중인 원정을 포함해 장기 원정은 최대 두 건이야.');return;
     }
-    const confirmations=rows.filter(row=>row.level==='confirm');
-    if(confirmations.length&&!window.confirm(confirmations.map(row=>row.text).join('\n')+'\n월간 운영을 진행할까요?'))return;
+    const confirmations=rows.filter(row=>row.level==='confirm').map(row=>row.text);
+    const outstanding=officeActionItems(state,draft,0).rows.filter(row=>row.tone!=='optional').map(row=>row.title+' · '+row.detail);
+    const warnings=[...new Set([...confirmations,...outstanding])];
+    if(warnings.length&&!window.confirm(warnings.join('\n')+'\n\n월간 운영을 그대로 진행할까요?'))return;
     window.scrollTo(0,0);
     const conquest=attack.length===8?{zone:draft.zone,setup:attack.map(id=>({id}))}:null;
     request('month',{season:state.season,week:state.week,assignment:{group_mode:true,training:ids('training'),rest:ids('rest'),
