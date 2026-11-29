@@ -160,15 +160,15 @@ const marketUI=(()=>{
       <div class="controls market-quick-controls">
         <label><input type="checkbox" id="market-watch-only" ${watchOnly?'checked':''}> 관심 매물만</label>
         <button type="button" id="market-price-order">낮은 계약금순</button></div>
-      <details class="transfer-filters"><summary>세부 필터와 정렬</summary>${filterInputs()}</details>
-      <section class="market-tactical-gap" data-view-detail>
+      <details class="transfer-filters operation-disclosure" data-mode-disclosure ${operationViewMode()==='detail'?'open':''}><summary>세부 필터와 정렬</summary>${filterInputs()}</details>
+      <details class="market-tactical-gap operation-disclosure" data-mode-disclosure ${operationViewMode()==='detail'?'open':''}><summary>현재 주력 8인 전술 진단</summary>
         <div class="office-title"><h3>현재 주력 8인 전술 진단</h3><small>${esc(market.team.source)}</small></div>
         ${market.team.members.length?`<p>전열 ${market.team.members.filter(x=>x.row==='front').length}명 ·
           후열 ${market.team.members.filter(x=>x.row==='back').length}명
           · 수호형 ${market.team.role_counts['0']}명 · 치유형 ${market.team.role_counts['4']}명</p>`:''}
         <p>${market.team.needs.map(esc).join(' / ')}</p>
         <small>${esc(market.team.note)}</small>
-      </section>
+      </details>
       <div class="market-results-heading"><h3>검색 결과 <span id="market-result-count"></span></h3>
         <small>비교 최대 3명 · 선별 후 실제 영입 판단</small></div>
       <div id="market-compare-panel"></div>
