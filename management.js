@@ -454,7 +454,7 @@ function rememberManagementView(){
   const root=panel();
   if(!displayedManagementView||!root?.childElementCount)return;
   const details=[...root.querySelectorAll('details')].map((node,index)=>[detailMemoryKey(node,index),node.open]);
-  managementViews.set(displayedManagementView,{y:window.scrollY,details});
+  managementViews.set(displayedManagementView,{y:window.scrollY,details,mode:operationViewMode()});
 }
 function beginManagementView(key){
   displayedManagementView=key;pendingManagementRestore=key;
@@ -466,7 +466,7 @@ function restoreManagementView(){
   const saved=managementViews.get(key);
   if(saved){
     const details=new Map(saved.details);
-    [...root.querySelectorAll('details')].forEach((node,index)=>{const k=detailMemoryKey(node,index);if(details.has(k))node.open=details.get(k);});
+    [...root.querySelectorAll('details')].forEach((node,index)=>{const k=detailMemoryKey(node,index);if(details.has(k)&&(!(node.matches('[data-mode-disclosure],.member-attribute-details'))||saved.mode===operationViewMode()))node.open=details.get(k);});
   }
   requestAnimationFrame(()=>{
     if(displayedManagementView!==key||panel()!==root)return;
@@ -1171,6 +1171,7 @@ function showMember(f, preserveScroll=false) {
   ${f.cultivation?viewDisclosure('member-growth-disclosure','개인 성장 기록 및 육성비',cultivationDetail(f)):''}
   </section></div>`;
   const statsPanel=panel().querySelector('.member-profile-stats');
+  panel().addEventListener('click',event=>{const link=event.target.closest('a[href^="#member-"]');if(!link)return;const target=panel().querySelector(link.hash);if(!target)return;for(let node=target;node&&node!==panel();node=node.parentElement)if(node.tagName==='DETAILS')node.open=true;});
   statsPanel.querySelector('.member-attribute-details').open=screen.dataset.viewMode==='detail';
   if(f.epithets?.length){
     const badge=document.createElement('section');badge.className='personal-story';
@@ -2352,7 +2353,7 @@ function showScout(info, selectedSeller=null) {
       <label><input id="scout-contract-ending" type="checkbox"> 시즌 말 계약 만료</label>
       <button type="button" id="scout-price-order">낮은 이적료순</button>
     </div>
-    <details class="transfer-filters" ${scoutPreferences.expanded?'open':''}><summary>세부 필터와 정렬</summary><div class="scout-filters">
+    <details class="transfer-filters operation-disclosure" data-mode-disclosure ${operationViewMode()==='detail'||scoutPreferences.expanded?'open':''}><summary>세부 필터와 정렬</summary><div class="scout-filters">
       <label>문파<select id="seller"><option value="">전체 문파</option>${info.sects.map(s=>`<option value="${s.id}">${s.tier}부 · ${escapeText(s.name)}</option>`).join('')}</select></label>
       <label>포지션<select id="scout-role"><option value="">전체 역할</option>${roles.map(r=>`<option>${r}</option>`).join('')}</select></label>
       <label>현재 전력 이상<input id="min-ca" type="number" min="0" max="200" placeholder="제한 없음"></label>
