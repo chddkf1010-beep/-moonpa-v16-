@@ -128,11 +128,125 @@ function uiStateMessage(kind, title, detail='', action='') {
     ${detail?`<p>${escapeText(detail)}</p>`:''}${action}</div>`;
 }
 
+
+/* Final monthly settlement: presentation only; no simulation mutation. */
+function monthlySettlementSummary(s) {
+  const r=s.week_report,b=r?.briefing;
+  if(s.phase!=='report'||!r?.month||!b||s.week_pending||s.group_play||s.battle||s.elite_play)return null;
+  const events=[],next=[];
+  const add=(kind,label,priority)=>events.push({kind,label,priority});
+  const warn=(label,priority)=>next.push({label,priority});
+  const site=row=>row.zone_name??s.zones?.find(z=>z.id===row.zone)?.name??`구역 ${row.zone}`;
+  const num=n=>Number(n).toLocaleString('ko-KR');
+  const signed=n=>`${n>0?'+':''}${num(n)}`;
+  let wins=0,losses=0;
+  const count=win=>{if(win)wins++;else losses++;};
+  const attack=r.battle;
+  if(attack&&!attack.practice){
+    count(attack.success);
+    add(attack.success?'gain':'risk',`${site(attack)} ${attack.success?(attack.abandoned?'점령 승리 후 중립화':attack.released!=null?'거점 교체 성공':'점령 성공'):'점령 실패'}`,90);
+  }else if(r.battle_absence?.attack==='eliminated'){
+    count(false);add('risk','점령전 예선 탈락',80);
+  }
+  const defenses=new Map();
+  for(const row of [...(r.tactical_defenses??(r.tactical_defense?[r.tactical_defense]:[])),...(b.defenses??[])]){
+    if(typeof row.held==='boolean')defenses.set(`${row.week??r.week}:${row.zone}`,row);
+  }
+  for(const row of defenses.values()){
+    count(row.held);add(row.held?'gain':'risk',`${site(row)} ${row.held?'방어 성공':'영지 상실'}`,row.held?65:100);
+  }
+  for(const row of r.tournament_matches??[]){
+    if(!row.sides?.includes(s.guild)||row.winner==null)continue;
+    const win=row.winner===s.guild;count(win);add(win?'gain':'risk',`무투대회 ${row.week??r.week}주 ${win?'승리':'패배'}`,85);
+  }
+  const levels=(r.members??[]).filter(f=>f.levels>0).length;
+  const injuries=r.new_injuries??(r.members??[]).filter(f=>!f.injured_before&&f.injured).length;
+  if(levels)add('gain',`문파원 ${levels}명 레벨 상승`,45);
+  if(injuries)add('risk',`신규 부상 ${injuries}명`,85);
+  const receipts=(s.transfer_center?.receipts??[]).filter(t=>t.status==='signed'&&t.season===r.season&&t.week>=r.week&&t.week<=(r.end_week??r.week));
+  if(receipts.length)add('change',`확정 이적 거래 ${receipts.length}건`,70);
+  const land=b.territories-b.territories_before;
+  if(land&&!events.some(e=>e.label.includes('점령 성공')||e.label.includes('영지 상실')))add(land>0?'gain':'risk',`보유 영지 ${signed(land)}곳`,90);
+  if(b.tier!==b.tier_before||b.rank!==b.rank_before)add('change',`순위 ${b.tier_before}부 ${b.rank_before}위 → ${b.tier}부 ${b.rank}위`,40);
+  const change=r.cash_change;
+  if(change<0)add('risk',`월간 순지출 ${signed(change)}냥`,50);
+  const n=b.next??{};
+  if(s.dead||n.stage==='bankrupt')warn('문파 파산 · 운영 종료',100);
+  else if(s.contract_review)warn(`시즌 말 계약 검토 ${s.contract_review.pending?.length??0}명`,100);
+  else if(n.stage==='draft'||r.season!==s.season)warn('신규 시즌 신인 드래프트',100);
+  else{
+    if(Number.isFinite(n.fixed)&&r.cash<n.fixed)warn('금고 잔액이 주당 고정비보다 적습니다.',100);
+    if(n.debt>0)warn(`미상환 부채 ${num(n.debt)}냥`,90);
+    if(n.exposed?.length)warn(`보호 종료 영지 ${n.exposed.length}곳 · 방어 배치 검토`,80);
+    if(n.ready<8)warn(`배치 가능 ${n.ready}명 · 전투 편성 확인`,85);
+    if(n.injured>0)warn(`부상 중 ${n.injured}명 · 회복 확인`,70);
+    const expiring=(s.roster??[]).filter(f=>f.contract_end<=s.season).length;
+    if(s.month>=11&&expiring)warn(`시즌 말 계약 만료 예정 ${expiring}명`,75);
+  }
+  const major=!!(land||attack||defenses.size||injuries||receipts.length||next.length||events.some(e=>e.priority>=80));
+  return {key:`${s.seed}:${s.guild}:${r.season}:${r.month}:${r.week}:${r.end_week}`,title:`제${r.season}시즌 ${r.month}개월차 ${major?'결산':'종료'}`,major,wins,losses,
+    metrics:[
+      {label:'전투 결과',value:wins+losses?`${wins}승 ${losses}패`:'전투 없음',kind:losses>wins?'risk':wins?'gain':''},
+      {label:'보유 영지',value:land?`${b.territories_before} → ${b.territories}`:`${b.territories}곳`,kind:land>0?'gain':land<0?'risk':''},
+      {label:'금고 잔액',value:`${num(r.cash)}냥`,sub:`${signed(change)}냥`,kind:change>0?'gain':change<0?'risk':''},
+      ...(major?[{label:'문파원 성장',value:`${levels}명`,kind:levels?'gain':''}]:[])
+    ],events:events.sort((a,b)=>b.priority-a.priority).slice(0,3),next:next.sort((a,b)=>b.priority-a.priority).slice(0,3)};
+}
+let shownMonthlySettlement=null;
+function showMonthlySettlement(){
+  const summary=monthlySettlementSummary(state);
+  if(!summary||shownMonthlySettlement===summary.key)return false;
+  shownMonthlySettlement=summary.key;
+  const review=!!state.contract_review,dead=!!state.dead,seasonClosed=state.week_report.season!==state.season;
+  const dialog=document.createElement('dialog');
+  dialog.className='wood monthly-settlement-modal';
+  dialog.setAttribute('aria-labelledby','monthly-settlement-title');
+  dialog.innerHTML=`<style>
+    .monthly-settlement-modal{box-sizing:border-box;width:min(90vw,500px);max-height:88vh;overflow:auto;padding:20px;border:1px solid #9c8257;border-radius:12px;background:#27221c;color:#f2e5cd;box-shadow:0 12px 48px #0009}
+    .monthly-settlement-modal::backdrop{background:#100e0bc9}
+    .monthly-settlement-modal h2{font-size:1.25rem;margin:4px 0 15px;color:#f2dfb8}
+    .monthly-settlement-modal h3{font-size:.92rem;color:#e2c99d;margin:14px 0 6px}
+    .monthly-settlement-modal .settle-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+    .monthly-settlement-modal .settle-kpis>div{min-width:0;padding:10px;background:#393128;border-radius:7px;display:flex;flex-direction:column;gap:3px}
+    .monthly-settlement-modal .settle-kpis small{color:#cbbda6;font-size:.76rem}
+    .monthly-settlement-modal .settle-kpis strong{font-size:1.08rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+    .monthly-settlement-modal .settle-gain{color:#a6d7b7}
+    .monthly-settlement-modal .settle-risk{color:#f3a698}
+    .monthly-settlement-modal .settle-change{color:#e7cf9a}
+    .monthly-settlement-modal ul{padding:0;margin:0;list-style:none;display:grid;gap:6px}
+    .monthly-settlement-modal li{font-size:.88rem;line-height:1.45;overflow-wrap:anywhere}
+    .monthly-settlement-modal .settle-next{margin-top:12px;background:#403427;border-left:3px solid #e4ae65;padding:9px 12px;border-radius:5px}
+    .monthly-settlement-modal .settle-next h3{margin:0 0 6px;color:#f2bf7d}
+    .monthly-settlement-modal .settle-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+    .monthly-settlement-modal .settle-actions button{flex:1;min-height:42px}
+    .monthly-settlement-modal .settle-actions .primary{flex:1.5;background:#bea471;color:#211b13;border-color:#bea471}
+    @media(max-width:420px){.monthly-settlement-modal{padding:14px}.monthly-settlement-modal .settle-kpis>div{padding:8px}}
+  </style>
+  <small>문파 운영 보고서 · 확정 결과</small><h2 id="monthly-settlement-title">${escapeText(summary.title)}</h2>
+  <div class="settle-kpis">${summary.metrics.map(m=>`<div><small>${escapeText(m.label)}</small><strong class="settle-${m.kind}">${escapeText(m.value)}</strong>${m.sub?`<small class="settle-${m.kind}">${escapeText(m.sub)}</small>`:''}</div>`).join('')}</div>
+  ${summary.major&&summary.events.length?`<h3>주요 사건</h3><ul>${summary.events.map(e=>`<li class="settle-${e.kind}">${e.kind==='gain'?'✓ 성과':e.kind==='risk'?'! 주의':'· 변화'} · ${escapeText(e.label)}</li>`).join('')}</ul>`:''}
+  ${summary.next.length?`<section class="settle-next"><h3>다음 단계 확인 사항</h3><ul>${summary.next.map(n=>`<li>· ${escapeText(n.label)}</li>`).join('')}</ul></section>`:''}
+  <div class="settle-actions">${review?'':'<button type="button" data-settle-detail>상세 기록 보기</button>'}
+  <button type="button" class="primary" data-settle-confirm autofocus>${review?'계약 검토로':dead?'확인':seasonClosed?'신인 드래프트로':'확인하고 다음 달로'}</button></div>`;
+  const dismiss=()=>{dialog.close();dialog.remove();};
+  const detail=()=>{dismiss();currentTab='ledger';management();window.scrollTo(0,0);};
+  dialog.querySelector('[data-settle-detail]')?.addEventListener('click',detail);
+  dialog.querySelector('[data-settle-confirm]').addEventListener('click',()=>{
+    dismiss();
+    if(review){management();return;}
+    if(dead){currentTab='ledger';management();return;}
+    advancePhase();
+  });
+  dialog.addEventListener('cancel',event=>{event.preventDefault();if(review){dismiss();management();}else detail();});
+  document.body.append(dialog);dialog.showModal();
+  return true;
+}
+
 async function management(message = '') {
   if (state.dead && !state.week_report) {screen.textContent='문파가 해체되었습니다.';return;}
   notice(message);
   marketUI.observe(state);
-  if (state.contract_review) {showContractReview();return;}
+  if (state.contract_review) {if(!showMonthlySettlement())showContractReview();return;}
   if (state.phase==='tutorial'||state.phase==='draft') {showOpening();return;}
   if (state.phase==='fa'&&!['ledger','journal'].includes(currentTab)) currentTab='free';
   if (state.phase==='report' && !['office','league','history','honors','growth','roster','ledger','journal','facility'].includes(currentTab)) currentTab='ledger';
@@ -204,6 +318,7 @@ async function management(message = '') {
     if(event.target.matches('[data-treasury-policy]'))
       request('treasury_policy',{policy:event.target.value});
   };
+  showMonthlySettlement();
 }
 
 function weeklyActions() {
