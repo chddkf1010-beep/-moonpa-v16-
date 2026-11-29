@@ -9,7 +9,7 @@ const growthUI=(()=>{
                inner_power:'내공',sorcery:'술법',insight:'통찰',willpower:'정신력'};
   const tactical={frontline:'전선 유지력',rear_protection:'후열 보호력',breakthrough:'돌파력',ranged_fire:'원거리 화력'};
   const weekLabel=r=>r.season+'시즌 '+r.week+'주';
-  function open(nextMode='attack'){
+  function open(nextMode=mode){
     mode=nextMode;
     preview=null;
     planProposal=null;
@@ -362,5 +362,5 @@ const growthUI=(()=>{
       if(chosenId!=null)runMarket('member',{id:chosenId},showMember);
     });
   }
-  return {open};
+  return {open,reset:()=>{mode='attack';view=null;chosenId=null;windowSize=5;preview=null;overwriteFocus=false;planProposal=null;trainingCount=4;chosenTraining=new Set();draftSignature='';plannerExpanded=false;}};
 })();
