@@ -4,13 +4,13 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 const root = join(import.meta.dirname, '..');
 const source = readFileSync(join(root, 'management.js'), 'utf8');
-const start = source.indexOf('const DRAFT_ROLE_NAMES');
+const start = source.indexOf('function guildIdentity(');
 const end = source.indexOf('function showOpening(');
 assert.ok(start > -1 && end > start, 'draft helpers must stay above showOpening');
 const data = new Map();
 const localStorage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};
-const {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences,draftCandidateCard} = new Function('window','number','money','escapeText','portrait',
-  source.slice(start, end) + '\nreturn {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences,draftCandidateCard};')({localStorage},String,n=>n+'냥',String,()=>'');
+const {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences,draftCandidateCard,candidateRecommendations,candidateBadges} = new Function('window','number','money','escapeText','portrait',
+  source.slice(start, end) + '\nreturn {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences,draftCandidateCard,candidateRecommendations,candidateBadges};')({localStorage},String,n=>n+'냥',String,()=>'');
 
 const fighter = (id, role_id, ca) => ({id, role_id, ca, name: 'F' + id});
 const lineup = {size:8, role_counts:[3,2,0,1,0,2], role_needs:[0,0,4,1,5,0]};
@@ -79,4 +79,14 @@ test('candidate card exposes comparable values and preserves the draft pick cont
   assert.match(html,/현재 전력<\/dt><dd>84[\s\S]*잠재력<\/dt><dd>162[\s\S]*주급<\/dt><dd>12냥/);
   assert.match(html,/우선 보강[\s\S]*주력 8인에 치유 없음/);
   assert.match(html,/data-pick="23"[^>]*disabled/);
+});
+
+test('recommendation is capped at three and excludes unavailable candidates',()=>{
+  const candidates=Array.from({length:7},(_,i)=>({id:i,role_id:4,ca:80,pa:145+i,eligible:i!==6}));
+  const featured=candidateRecommendations(candidates,{4:5});
+  assert.deepEqual([...featured],[5,4,3]);
+  const html=candidateBadges({...candidates[5],pa:160,fee:100,notable:{rarity:'named'}},{
+    counts:{4:1},needs:{4:5},featured,team:[{role_id:4,ca:79}],cash:150
+  });
+  assert.match(html,/추천.*치유 보강.*고잠재력.*주력 편입 후보.*네임드.*계약금 부담/);
 });

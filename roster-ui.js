@@ -43,7 +43,7 @@ const rosterUI = (() => {
     return '<tr class="roster-rich-row" data-roster-id="' + Number(member.id) + '">' +
       '<th scope="row"><div class="roster-identity"><span class="member-face">' + portrait(member) + '</span>' +
       '<span class="roster-identity-text"><button type="button" class="member-link" data-roster-detail="' + Number(member.id) + '">' +
-      escapeText(member.name) + '</button><small>' + escapeText(member.role) +
+      escapeText(member.name) + '</button><small>' + roleIcon(member.role_id) + escapeText(member.role) +
       (member.personal_title?' · ' + escapeText(member.personal_title):'') + '</small>' +
       (member.notable ? heroTag(member) : '') + '</span></div></th>' +
       '<td><div class="roster-power"><b>' + Number(member.ca).toFixed(1) + '</b>' +
@@ -98,6 +98,7 @@ const rosterUI = (() => {
       '<button type="button" id="roster-open-growth">주력 8인 육성</button></header>' +
       '<div class="roster-summary">' +
       '<div><small>전체 인원</small><strong>' + roster.length + '명</strong></div>' +
+      '<div><small>추천 주력</small><strong>' + roster.filter(m=>m.recommended&&!m.injured&&!m.expedition).slice(0,8).length + '명</strong></div>' +
       '<div><small>활동 가능</small><strong>' + ready + '명</strong></div>' +
       '<div><small>부상</small><strong class="negative">' + injured + '명</strong></div>' +
       '<div><small>장기 원정</small><strong>' + expedition + '명</strong></div>' +

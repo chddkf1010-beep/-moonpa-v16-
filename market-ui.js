@@ -144,6 +144,9 @@ const marketUI=(()=>{
     if(currentTab!=='free'||!market)return;
     const count=market.candidates.length;
     const arrivals=market.candidates.filter(f=>lastArrivalIds.includes(f.id));
+    const featured=candidateRecommendations(market.candidates,market.team.members.length===8?market.team.role_needs:{});
+    const recommended=[...featured].map(id=>market.candidates.find(f=>f.id===id));
+
     panel().innerHTML=`<section class="wood market-page">
       <div class="office-title"><div><small>자유 낭인 · 계약 시장</small><h2>낭인 시장</h2></div>
         <small>총 매물 ${count}명 · 출전 문파원 ${market.roster_count}/${market.normal_roster_limit}명
@@ -154,6 +157,8 @@ const marketUI=(()=>{
         <small>현재 시장에서 확인 완료 · 다시 알림은 뜨지 않습니다.</small>
       </div>`:''}
       <p class="muted-copy">${esc(market.refresh_note)}</p>
+      ${recommended.length?`<section class="market-top-candidates"><h3>주력 보강 후보</h3><ul>
+        ${recommended.map(f=>`<li>${roleIcon(f.role_id)}<strong>${esc(f.name)}</strong> · ${esc(f.role)} · CA ${f.ca} / 관측 PA ${f.pa}</li>`).join('')}</ul></section>`:''}
       ${filterInputs()}
       <section class="market-tactical-gap">
         <div class="office-title"><h3>현재 주력 8인 전술 진단</h3><small>${esc(market.team.source)}</small></div>
@@ -201,12 +206,17 @@ const marketUI=(()=>{
     if(!root||!root.querySelector('#market-results-body'))return;
     updateFilterChips();
     const rows=marketFilterCandidates(market.candidates,filters,market.team.role_needs);
+    const full=market.team.members.length===8;
+    const needs=full?market.team.role_needs:{};
+    const badgeContext={counts:full?market.team.role_counts:{},needs,team:market.team.members,
+      featured:candidateRecommendations(market.candidates,needs),cash:market.cash};
+
     root.querySelector('#market-result-count').textContent=rows.length+' / '+market.candidates.length+'명';
     root.querySelector('#market-results-body').innerHTML=rows.length?rows.map(f=>`<tr data-market-id="${f.id}"
       class="${f.rarity==='legend'?'market-legend':f.rarity==='named'?'market-named':''}">
       <th scope="row"><div class="market-hero-name"><div class="member-face">${portrait(f)}</div><span><strong>${esc(f.name)}</strong>
-        ${heroTag(f)}<small>${f.level}레벨 · ${f.age}세</small></span></div></th>
-      <td><strong>${role(f)}형</strong><small>${f.tags.map(esc).join(' · ')}</small></td>
+        ${heroTag(f)}${candidateBadges(f,badgeContext)}<small>${f.level}레벨 · ${f.age}세</small></span></div></th>
+      <td><strong>${roleIcon(f.role_id)}${role(f)}형</strong><small>${f.tags.map(esc).join(' · ')}</small></td>
       <td class="market-numeric"><strong>${format(f.ca)}</strong></td>
       <td class="market-numeric"><strong>${format(f.pa)}</strong><small>추정치</small></td>
       <td class="market-numeric">${offset(f.growth_gap)}</td>

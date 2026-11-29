@@ -1,9 +1,32 @@
 /* 8v8 prebattle editor. No combat simulation, no settlement, no arena mutation.
    It consumes a versioned input contract from engine/moonpa_prebattle.py. */
+function tacticalSlots(formation) {
+  const filled=formation.map((entry,index)=>({entry,index})).filter(slot=>slot.entry.id);
+  const front=filled.filter(slot=>slot.entry.row==='front');
+  const back=filled.filter(slot=>slot.entry.row==='back');
+  const unused=Array.from({length:8},(_,index)=>index).filter(index=>!formation[index]?.id);
+  for(const index of unused){
+    const row=front.length<3||back.length>=5?'front':'back';
+    (row==='front'?front:back).push({entry:{id:null,row,skills:[]},index});
+  }
+  return {front,back};
+}
+
+function placeTacticalMember(entries, index, row, member) {
+  const next=Array.from({length:8},(_,i)=>entries[i]||{id:null,row:'back',skills:[]});
+  const previous=next[index];
+  if(!member){next[index]={id:null,row,skills:[]};return next;}
+  const from=next.findIndex((entry,i)=>i!==index&&entry.id===member.id);
+  const original=from>=0?next[from]:previous.id===member.id?previous:null;
+  if(from>=0)next[from]={...previous,row:original.row};
+  next[index]={id:member.id,row,skills:original?[...original.skills]:
+    member.equipped.length?[...member.equipped]:member.skills.slice(0,1).map(skill=>skill.id)};
+  return next;
+}
+
 const prebattleUI=(()=>{
-  let view=null,plan=null,diagnosis=null,briefing='',dirty=false;
+  let view=null,plan=null,diagnosis=null,comparison=null,picked=null,briefing='',dirty=false;
   const clone=value=>JSON.parse(JSON.stringify(value));
-  const empty=()=>({id:null,row:'back',skills:[]});
   const selected=()=>plan.formation.filter(x=>Number.isInteger(x.id)&&x.id>0);
   const roster=()=>view?.roster||[];
   const data=()=>({formation:selected().map(x=>({id:x.id,row:x.row,skills:[...x.skills]})),
@@ -13,14 +36,14 @@ const prebattleUI=(()=>{
     runMarket('prebattle_view',{mode,zone_id},result=>{
       view=result;
       plan=clone(view.plan||{formation:[],captain:null,deputy:null});
-      diagnosis=view.diagnosis;
+      diagnosis=view.diagnosis;comparison=null;picked=null;
       briefing=view.briefing||'수동 편성 또는 부문주 자동편성을 진행하세요.';
       dirty=false;
       render();
     });
   }
   function updated(message='편성이 변경되었습니다. 편성 진단을 눌러 평가를 갱신하세요.'){
-    diagnosis=null;dirty=true;
+    diagnosis=null;comparison=null;dirty=true;
     notice(message);
     render();
   }
@@ -36,31 +59,55 @@ const prebattleUI=(()=>{
     if(currentTab!=='warroom'||!view)return;
     const box=panel();
     const candidates=sortMembers('warroom-own',roster().filter(x=>x.available));
-    const slots=Array.from({length:8},(_,i)=>plan.formation[i]||empty());
+    const lanes=tacticalSlots(plan.formation);
     const members=selected().map(x=>roster().find(f=>f.id===x.id)).filter(Boolean);
     const statsNames={strength:'근력',defense:'방어',stamina:'체력',agility:'민첩',
                       inner_power:'내공',sorcery:'주술',insight:'통찰',willpower:'의지'};
     const attrLine=f=>Object.entries(f.attrs).map(([k,v])=>`<span>${statsNames[k]||escapeText(k)} <b>${v}</b></span>`).join('');
     box.innerHTML=`<div class="prebattle-page">
       <section class="wood prebattle-heading">
-        <div class="office-title"><div><small>8대8 통합 사전 편성 · v1</small><h2>전술 편성실</h2></div>
+        <div class="office-title"><div><h2>전술판</h2></div>
           <div class="inline-controls">
             <button type="button" data-pb-mode="attack" aria-pressed="${view.mode==='attack'}">점령전</button>
             <button type="button" data-pb-mode="defense" aria-pressed="${view.mode==='defense'}">방어전</button>
           </div></div>
-        <p class="muted-copy">이 화면은 별도 8대8 전투 엔진에 전달할 입력을 준비합니다. 기존 5대5 전투·전투 결과 정산은 변경하지 않습니다.</p>
+
         <label class="field">분석 대상 구역
           <select id="pb-zone" ${view.zones.length?'':'disabled'}>${view.zones.map(z=>
             `<option value="${z.id}" ${z.id===view.zone_id?'selected':''}>${siteTargetLabel(state.zones.find(site=>site.id===z.id)??{...z,owner_name:z.opponent})}</option>`).join('')}</select>
         </label>
         ${view.zones.length?'':`<p>이 모드에 선택할 수 있는 구역이 없습니다. 점령할 상대 구역 또는 현재 보유 구역이 필요합니다.</p>`}
       </section>
-      ${view.enemy?`<div class="prebattle-layout">
+      ${view.enemy?`<section class="wood field-board">
+        <div class="office-title"><h3>8대8 진형</h3><span>${members.length===8?'편성 완료':(8-members.length)+'자리 부족'}</span></div>
+        <div class="field-board-grid">
+          <div class="field-side field-enemy"><h4>${escapeText(view.enemy.name)}</h4>
+            ${['front','back'].map(row=>`<div class="field-lane"><strong>${row==='front'?'전열':'후열'}</strong><div>
+              ${view.enemy.members.filter(f=>f.row===row).map(f=>`<span class="field-unit role-tone-${f.role_id}">${roleIcon(f.role_id)}${escapeText(f.name)}</span>`).join('')}
+            </div></div>`).join('')}</div>
+          <div class="field-divider" aria-label="중앙 교전선"></div>
+          <div class="field-side field-allies"><h4>${escapeText(view.our_guild)}</h4>
+            ${['front','back'].map(row=>`<div class="field-lane"><strong>${row==='front'?'전열':'후열'}</strong><div>
+              ${lanes[row].map(({entry,index})=>{
+                const f=candidates.find(item=>item.id===entry.id);
+                return `<button type="button" data-field-slot="${index}" data-field-row="${row}" draggable="${!!f}" data-field-member="${f?.id??''}"
+                  class="field-unit ${f?'role-tone-'+f.role_id:'field-empty'}" aria-label="${row==='front'?'전열':'후열'} ${index+1}번 ${f?escapeText(f.name):'빈 자리'}">
+                  ${f?roleIcon(f.role_id)+escapeText(f.name):'빈 자리'}</button>`;
+              }).join('')}
+            </div></div>`).join('')}</div>
+        </div>
+        ${diagnosis?`<div class="field-metrics">${[['전선 유지력',diagnosis.frontline],['후열 원거리 화력',diagnosis.ranged_fire]]
+          .map(([label,value])=>`<label>${label} <b>${value}/100</b><progress value="${value}" max="100"></progress></label>`).join('')}</div>`:''}
+        <p id="field-instruction" class="muted-copy">${picked?'대상 슬롯을 선택하세요.':'문파원을 선택한 뒤 슬롯을 누르거나 끌어 놓으세요.'}</p>
+        <details class="field-reserves"><summary>배치할 문파원 · ${candidates.length}명</summary><div class="field-pool">
+          ${candidates.map(f=>`<button type="button" class="role-tone-${f.role_id}" draggable="true" data-field-pick="${f.id}"
+            aria-pressed="${picked===f.id}">${roleIcon(f.role_id)}${escapeText(f.name)}</button>`).join('')}</div></details>
+      </section><div class="prebattle-layout">
         <div class="prebattle-own">
           <section class="wood"><div class="office-title"><h3>출전 8명 · 아군 편성</h3><span>${members.length}/8명</span></div>
-            <p class="muted-copy">각 슬롯의 문파원을 교체하고 전열·후열과 장착 무공을 직접 지정할 수 있습니다. 전열은 2~5명입니다.</p>
+            <p class="muted-copy">전열은 2~5명입니다. 아래에서 열과 장착 무공을 세부 조정할 수 있습니다.</p>
             ${memberSortControl('warroom-own',{name:'이름',role:'역할',ca:'현재 전력',level:'레벨'})}
-            <div class="prebattle-slots">${slots.map((entry,i)=>{
+            <div class="prebattle-slots">${Array.from({length:8},(_,i)=>lanes.front.concat(lanes.back).find(slot=>slot.index===i)).map(({entry,index:i})=>{
               const f=roster().find(u=>u.id===entry.id);
               return `<article class="prebattle-slot" data-pb-slot="${i}">
                 <div class="prebattle-slot-head"><strong>${i+1}번 · ${f?escapeText(f.name):'미배치'}</strong>
@@ -97,6 +144,9 @@ const prebattleUI=(()=>{
             ].map(([label,n])=>`<label>${label} · <strong>${n}/100</strong><progress max="100" value="${n}"></progress></label>`).join('')}
               <p>${diagnosis.notes.map(escapeText).join(' ')}</p><small>${escapeText(diagnosis.meaning)}</small></div>`:
               '<p class="muted-copy">편성을 저장하거나 진단 버튼을 누르면 실제 문파원 능력치를 기준으로 평가합니다.</p>'}
+            ${comparison?.after?`<div class="field-comparison"><strong>추천 편성 전후</strong>
+              ${[['전선 유지력','frontline'],['후열 보호력','rear_protection'],['돌파력','breakthrough'],['원거리 화력','ranged_fire']]
+                .map(([label,key])=>`<p>${label} <b>${comparison.before?.[key]??'미편성'} → ${comparison.after[key]}</b></p>`).join('')}</div>`:''}
             <div class="controls">
               <button id="pb-auto" type="button">부문주 자동편성</button>
               <button id="pb-preview" type="button">편성 진단</button>
@@ -150,28 +200,51 @@ const prebattleUI=(()=>{
     if(!view.enemy)return;
     bindSort(root,'warroom-own',render);
     bindSort(root,'warroom-enemy',render);
+    function replace(index,row,id){
+      if(busy)return;
+      const member=roster().find(f=>f.id===id&&f.available);
+      if(id&&!member){notice('출전 가능한 문파원을 선택하세요.');return;}
+      plan.formation=placeTacticalMember(plan.formation,index,row,member);
+      const ids=selected().map(f=>f.id);
+      if(!ids.includes(plan.captain))plan.captain=ids[0]??null;
+      if(!ids.includes(plan.deputy)||plan.deputy===plan.captain)
+        plan.deputy=ids.find(fid=>fid!==plan.captain)??null;
+      picked=null;
+      updated();
+    }
+    function pick(id){
+      if(busy||!id)return;
+      picked=picked===id?null:id;
+      root.querySelectorAll('[data-field-pick]').forEach(button=>
+        button.setAttribute('aria-pressed',String(Number(button.dataset.fieldPick)===picked)));
+      root.querySelector('#field-instruction').textContent=picked?'대상 슬롯을 선택하세요.':'문파원을 선택한 뒤 슬롯을 누르거나 끌어 놓으세요.';
+    }
+    root.querySelectorAll('[data-field-pick],[data-field-member]').forEach(button=>{
+      const id=Number(button.dataset.fieldPick??button.dataset.fieldMember);
+      if(id)button.ondragstart=event=>{
+        event.dataTransfer.setData('application/x-moonpa-fighter',String(id));
+        event.dataTransfer.effectAllowed='move';
+      };
+      if(button.hasAttribute('data-field-pick'))button.onclick=()=>pick(id);
+    });
+    root.querySelectorAll('[data-field-slot]').forEach(button=>{
+      const {fieldSlot,fieldRow,fieldMember}=button.dataset;
+      button.onclick=()=>{
+        if(!picked){pick(Number(fieldMember));return;}
+        replace(Number(fieldSlot),fieldRow,picked);
+        panel().querySelector('[data-field-slot="'+fieldSlot+'"]')?.focus({preventScroll:true});
+      };
+      button.ondragover=event=>{if(event.dataTransfer.types.includes('application/x-moonpa-fighter'))event.preventDefault();};
+      button.ondrop=event=>{
+        event.preventDefault();
+        const id=Number(event.dataTransfer.getData('application/x-moonpa-fighter'));
+        if(id)replace(Number(fieldSlot),fieldRow,id);
+      };
+    });
     root.querySelectorAll('[data-pb-slot]').forEach(slot=>{
       const index=Number(slot.dataset.pbSlot);
-      slot.querySelector('[data-pb-member]').onchange=e=>{
-        const target=Number(e.target.value);
-        const entries=Array.from({length:8},(_,i)=>plan.formation[i]||empty());
-        const existing=entries[index];
-        if(!target){entries[index]=empty();}
-        else {
-          const member=roster().find(f=>f.id===target&&f.available);
-          if(!member){notice('출전 가능한 문파원을 선택하세요.');render();return;}
-          const conflict=entries.findIndex((f,i)=>i!==index&&f.id===target);
-          if(conflict>=0)entries[conflict]=existing.id?existing:empty();
-          entries[index]={id:target,row:existing.row,
-                          skills:member.equipped.length?[...member.equipped]:member.skills.slice(0,1).map(x=>x.id)};
-        }
-        plan.formation=entries;
-        const ids=selected().map(f=>f.id);
-        if(!ids.includes(plan.captain))plan.captain=ids[0]||null;
-        if(!ids.includes(plan.deputy)||plan.deputy===plan.captain)
-          plan.deputy=ids.find(id=>id!==plan.captain)||null;
-        updated();
-      };
+      slot.querySelector('[data-pb-member]').onchange=e=>replace(index,
+        slot.querySelector('[data-pb-row]').value,Number(e.target.value));
       const row=slot.querySelector('[data-pb-row]');
       if(row)row.onchange=e=>{
         const entry=plan.formation[index];
@@ -203,11 +276,12 @@ const prebattleUI=(()=>{
       openTacticsArena(view.mode,view.zone_id);
     };
     root.querySelector('#pb-auto').onclick=()=>runMarket('prebattle_auto',
-      {mode:view.mode,zone_id:view.zone_id},result=>{
+      payload(),result=>{
         plan=clone(result.plan);
         briefing=result.plan.briefing;
-        diagnosis=null;dirty=true;
-        render();notice('부문주가 진형·역할 구성만 참고해 기본 편성을 제안했습니다.');
+        comparison={before:result.before,after:result.diagnosis};
+        diagnosis=result.diagnosis;dirty=true;picked=null;
+        render();notice('부문주가 진형과 역할 구성을 바탕으로 편성을 제안했습니다.');
       });
     root.querySelector('#pb-preview').onclick=()=>runMarket('prebattle_preview',payload(),result=>{
       diagnosis=result.diagnosis;render();notice('현재 편성의 특성을 분석했습니다.');

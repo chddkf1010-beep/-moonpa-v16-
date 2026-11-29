@@ -267,3 +267,34 @@
   .office-priority .ui-state { grid-template-columns: 1fr; }
   .office-priority .ui-state button { grid-column: 1; grid-row: auto; justify-self: start; margin-top: .65rem; }
 }
+
+.office-banner.office-hq { display: grid; gap: 1rem; padding: clamp(1rem,3vw,2rem); border: 1px solid #526659;
+  border-radius: 12px; background: linear-gradient(100deg,#101914 5%,#18261eec 66%,#16231bd2),
+    url("assets/maps/frontier.webp") right center / cover; }
+.hq-title { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+.hq-title > .guild-badge { width: 4.25rem; height: 4.6rem; flex: none; }
+.hq-title h2 { font-size: clamp(1.55rem,4vw,2.75rem); }
+.hq-title .hq-clock { margin-inline-start: auto; color: #c5d2c8; font-variant-numeric: tabular-nums; }
+.hq-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .6rem; margin: 0; }
+.hq-metrics div { padding: .65rem .8rem; background: #121a16d9; border: 1px solid #44564a; border-radius: 6px; }
+.hq-metrics dt,.hq-next small { color: #bdcbbf; }
+.hq-metrics dd { font-weight: 720; font-size: clamp(1rem,2.3vw,1.65rem); overflow-wrap: anywhere; }
+.hq-lineup { display: flex; flex-wrap: wrap; gap: .4rem 1.5rem; color: #c1cec3; }
+.hq-lineup b { color: #f2efdf; }
+.hq-next { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .6rem; padding-top: .65rem; border-top: 1px solid #44564a; }
+.hq-next small,.hq-next strong { display: block; }
+.hq-next strong { margin: .2rem 0; }
+.office-home .office-card { background: #1d2420; border-color: #434e46; }
+.office-home .office-card h3 { color: #cbd7cc; }
+.office-home .office-major-card { background: #23312a; border-color: #5c7163; }
+.office-home .office-major-card h3 { font-size: 1.12rem; color: #f2eee4; }
+.office-home .office-major-card .office-total { font-size: 1.08rem; }
+.office-home .office-more,.office-home .office-contracts { font-size: .85rem; }
+.office-home .office-more summary,.office-home .office-contracts summary span { color: #bbc7be; }
+@media(max-width:480px) {
+  .hq-title { column-gap: .7rem; }
+  .hq-title .hq-clock { margin-inline-start: 0; }
+  .hq-title > .guild-badge { width: 3rem; height: 3.5rem; }
+  .hq-metrics div { padding: .45rem; }
+  .hq-metrics dt { font-size: .72rem; }
+}

@@ -129,6 +129,7 @@ class MarketIntelV10Tests(unittest.TestCase):
         self.assertNotIn(strongest.fid,{member['id'] for member in team['members']})
         draft=game.overview()['draft']['lineup']
         self.assertEqual(draft,dict(size=8,source=team['source'],
+                                    members=[{k:f[k] for k in ('id','role_id','ca')} for f in team['members']],
                                     role_counts=team['role_counts'],role_needs=team['role_needs']))
         for fighter in game.guild.fighters:
             fighter.injured=2

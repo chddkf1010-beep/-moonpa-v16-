@@ -5,11 +5,6 @@
 let worldMapSelectedId = null;
 let worldMapMode = 'owner';
 
-const WORLD_MAP_FACTION_PALETTE = [
-  '#587c83', '#986f68', '#7c759b', '#64896e',
-  '#9b8058', '#a06d85', '#6b82a1', '#89905e',
-  '#987e7d', '#607e78', '#8d7390', '#a1845b'
-];
 const WORLD_MAP_MODES = {owner:'세력', income:'수익', power:'수비'};
 const WORLD_MAP_PLATES = {
   1:{file:'imperial', seats:[[60,705,313],[61,205,326],[62,894,552]]},
@@ -33,10 +28,22 @@ function worldMapGuild(zone) {
 }
 
 function worldMapOwnerColor(zone) {
-  if (zone.owner === state.guild) return '#d2ac61';
-  if (zone.owner === null) return '#798c88';
-  const index = (((Number(zone.owner) || 0) * 17 + 3) >>> 0) % WORLD_MAP_FACTION_PALETTE.length;
-  return WORLD_MAP_FACTION_PALETTE[index];
+  return zone.owner === null ? '#798c88' : guildIdentity(zone.owner).color;
+}
+
+function worldMapProtection(zone) {
+  return zone.protected_until>(state.operations?.clock??0);
+}
+
+function worldMapAttackable(zone) {
+  return state.phase==='ready'&&zone.tier===state.tier&&zone.selectable&&!worldMapProtection(zone);
+}
+
+function worldMapRisk(zone, range) {
+  if(!Number.isFinite(zone.defense_power))return '미상';
+  if(range.min===range.max)return '보통';
+  const v=worldMapBand(zone.defense_power,range.min,range.max);
+  return v>=.67?'높음':v>=.34?'보통':'낮음';
 }
 
 function worldMapStatus(zone) {
@@ -59,7 +66,6 @@ function worldMapRange(sites, key) {
 
 function worldMapFill(site, ranges) {
   if (worldMapMode === 'owner') {
-    if (site.owner === state.guild) return '#8a723e';
     if (site.owner === null) return '#4e605c';
     return worldMapOwnerColor(site);
   }
@@ -149,11 +155,15 @@ function worldMapProvincePath(point,positions) {
 
 function worldMapEmblem(zone,x,y,major,ranges) {
   const color=worldMapMode==='owner'?worldMapOwnerColor(zone):worldMapFill(zone,ranges);
+  const flag=zone.owner===null?'<circle class="world-map-pin" fill="'+color+'" r="5.5"/>':
+    '<path class="map-faction-flag" fill="'+worldMapOwnerColor(zone)+'" d="M-10 -12H10V4L0 10L-10 4Z"/>'+
+    '<path class="map-faction-glyph" transform="translate(-8 -10)" d="'+guildIdentity(zone.owner).path+'"/>';
+  const shield=worldMapProtection(zone)?
+    '<path class="map-protection-shield" d="M11 -13l6-2 6 2v5c0 4-6 7-6 7s-6-3-6-7z M17-12v7"/>':'';
+  const risk={'낮음':'low','보통':'medium','높음':'high'}[worldMapRisk(zone,ranges.power)];
+  const indicator=risk?'<circle class="map-risk-dot risk-'+risk+'" cx="-11" cy="-11" r="3.7"/>':'';
   return '<g class="world-map-emblem" transform="translate('+x.toFixed(1)+' '+y.toFixed(1)+')">'+
-    '<circle class="world-map-halo" r="'+(major?17:12)+'"/>'+
-    (major?'<path class="world-map-pin" fill="'+color+'" d="M0 -9L9 0L0 9L-9 0Z"/>':
-      '<circle class="world-map-pin" fill="'+color+'" r="5.5"/>')+
-    '</g>';
+    '<circle class="world-map-halo" r="'+(major?17:15)+'"/>'+flag+shield+indicator+'</g>';
 }
 
 function worldMapFactionStrip(sites) {
@@ -167,7 +177,7 @@ function worldMapFactionStrip(sites) {
   const visible=factions.slice(0,6);
   return '<div class="world-map-faction-strip" aria-label="주요 점령 세력">'+
     visible.map(entry=>
-      '<span class="world-map-faction-item"><i style="background:'+worldMapOwnerColor(entry.zone)+'"></i>'+
+      '<span class="world-map-faction-item">'+(entry.zone.owner===null?'<i style="background:#798c88"></i>':guildBadge(entry.zone.owner))+
       escapeText(entry.zone.owner===state.guild?'우리 문파':entry.zone.owner_name)+
       '<b>'+entry.count+'곳</b></span>').join('')+
     (factions.length>visible.length?'<span class="world-map-faction-more">그 외 '+(factions.length-visible.length)+'개 세력</span>':'')+
@@ -180,7 +190,7 @@ function worldMapDetails(zone,sites) {
   const owned = zone.owner === state.guild;
   const guild = worldMapGuild(zone);
   const allowed = state.phase === 'ready' && zone.selectable && zone.tier === state.tier;
-  const protectedSite = zone.protected_until > (state.operations?.clock ?? 0);
+  const protectedSite = worldMapProtection(zone);
   const status=owned?'아군 점령':protectedSite?'점령 보호 중':allowed?'점령 신청 가능':zone.tier!==state.tier?'타 리그 거점':'현황 조회';
   const rangeIncome=worldMapRange(sites,'weekly_net');
   const rangePower=worldMapRange(sites,'defense_power');
@@ -192,7 +202,7 @@ function worldMapDetails(zone,sites) {
     '<h4>'+escapeText(zone.name)+'</h4></div>'+
     '<span class="world-map-status '+worldMapStatus(zone)+'">'+escapeText(status)+'</span></div>'+
     '<div class="world-map-owner-card"><span class="world-map-owner-symbol" style="--owner-color:'+worldMapOwnerColor(zone)+'">'+
-    escapeText(zone.owner===null?'守':String(zone.owner_name||'문').slice(0,1))+'</span>'+
+    (zone.owner===null?'守':guildBadge(zone.owner))+'</span>'+
     '<div><small>점령 세력</small><strong>'+escapeText(zone.owner_name)+(owned?' · 우리 문파':'')+'</strong></div></div>'+
     '<div class="world-map-highlights">'+
     '<div><small>주간 예상 순수입</small><strong class="'+(net<0?'negative':'positive')+'">'+(net>0?'+':'')+money(net)+'</strong></div>'+
@@ -208,7 +218,8 @@ function worldMapDetails(zone,sites) {
     '<dt>전장 지형</dt><dd>'+escapeText(zone.terrain?.name || '정보 없음')+'</dd>'+
     (zone.field_layout ? '<dt>전장 편성</dt><dd>폭 '+zone.field_layout.width+' · 전열 '+zone.field_layout.front+
       '칸 · 후열 '+zone.field_layout.back+'칸<br>'+escapeText(zone.field_layout.route)+'</dd>' : '')+
-    '<dt>점령 상태</dt><dd>'+escapeText(status)+'</dd>'+
+    '<dt>수비 위험도</dt><dd>'+worldMapRisk(zone,rangePower)+'</dd>'+
+    '<dt>점령 상태</dt><dd>'+escapeText(status)+(protectedSite?' · 보호 중':'')+'</dd>'+
     '</dl>'+
     '<p class="world-map-detail-note">수익·전력 막대는 같은 리그 거점 사이의 상대적 위치입니다. 승률을 뜻하지 않습니다. 수입은 7일 보유 가정이며 점령 첫 주·급여·다른 사업 수지는 제외합니다.</p>'+
     '<div class="world-map-actions">'+
@@ -224,10 +235,11 @@ function renderWorldMap() {
   const sites=worldMapSites(leagueTier);
   if (!sites.length) return '<section class="wood"><p>선택한 리그에 거점이 없습니다.</p></section>';
   const owned=sites.filter(z=>z.owner===state.guild);
-  const neutral=sites.filter(z=>z.owner===null).length;
-  const rivals=sites.length-owned.length-neutral;
+  const attackable=sites.filter(worldMapAttackable).length;
+  const protectedCount=sites.filter(worldMapProtection).length;
   const weeklyIncome=owned.reduce((total,z)=>total+worldMapFinite(z.weekly_net,0),0);
-  const selected=sites.find(z=>z.id===worldMapSelectedId)||owned[0]||sites[0];
+  const target=typeof draft==='undefined'?null:draft.zone;
+  const selected=sites.find(z=>z.id===worldMapSelectedId)||sites.find(z=>z.id===target)||owned[0]||sites[0];
   worldMapSelectedId=selected.id;
   if (!WORLD_MAP_MODES[worldMapMode]) worldMapMode='owner';
   const plate=WORLD_MAP_PLATES[leagueTier];
@@ -236,9 +248,14 @@ function renderWorldMap() {
   const provinces=positions.map(point=>{
     const site=point.site;
     const status=worldMapStatus(site);
-    const selectedClass=site.id===worldMapSelectedId?' selected':'';
-    const label=site.name+' · '+site.owner_name+' · 수비 '+powerLabel(site.defense_power)+' · 주간 순수입 '+money(site.weekly_net);
-    return '<g class="world-map-node '+status+selectedClass+(point.major?' major':'')+'" data-world-zone="'+site.id+'" role="button" tabindex="0" aria-pressed="'+
+    const selection=(site.id===worldMapSelectedId?' selected':'')+(site.id===target?' map-target':'');
+    const protection=worldMapProtection(site);
+    const canAttack=worldMapAttackable(site);
+    const risk=worldMapRisk(site,ranges.power);
+    const label=site.name+' · '+site.owner_name+' · 수비 위험도 '+risk+
+      (protection?' · 보호 중':canAttack?' · 공격 가능':'')+' · 수비 '+powerLabel(site.defense_power)+' · 주간 순수입 '+money(site.weekly_net);
+    return '<g class="world-map-node '+status+selection+(canAttack?' map-attackable':'')+(protection?' map-protected':'')+
+      (point.major?' major':'')+'" data-world-zone="'+site.id+'" role="button" tabindex="0" aria-pressed="'+
       (site.id===worldMapSelectedId)+'" aria-label="'+escapeText(label)+'">'+
       '<title>'+escapeText(label)+'</title>'+
       '<path class="world-map-province" fill="'+worldMapFill(site,ranges)+'" d="'+worldMapProvincePath(point,positions)+'"/>'+
@@ -259,15 +276,15 @@ function renderWorldMap() {
   const modes=Object.keys(WORLD_MAP_MODES).map(key=>
     '<button type="button" data-world-map-mode="'+key+'" aria-pressed="'+(key===worldMapMode)+'">'+WORLD_MAP_MODES[key]+'</button>').join('');
   const legend=worldMapMode==='owner'?
-    '<span><i style="background:#d2ac61"></i>우리 문파</span><span><i style="background:#798c88"></i>수비대</span><span>문파별 깃발 색상</span>':
+    '<span><i style="background:'+guildIdentity(state.guild).color+'"></i>우리 문파</span><span><i style="background:#798c88"></i>수비대</span><span>금색 외곽선 · 공격 가능</span><span>방패 · 보호 중</span><span>작은 점 · 수비 위험도</span>':
     worldMapMode==='income'?
     '<span><i style="background:#3f5048"></i>수익 낮음</span><span><i style="background:#d0ad64"></i>수익 높음</span><span>주간 순수입 기준</span>':
     '<span><i style="background:#456f68"></i>수비 약함</span><span><i style="background:#ad5f5b"></i>수비 강함</span><span>승률 예측 아님</span>';
   return '<section class="wood world-map" id="world-map">'+
     '<div class="world-map-head"><h3>패권지도 · '+leagueTier+'부</h3>'+
     '<div class="world-map-counts"><span><small>내 문파 거점</small><b>'+owned.length+'곳</b></span>'+
-    '<span><small>경쟁 세력 거점</small><b>'+rivals+'곳</b></span>'+
-    '<span><small>무주지</small><b>'+neutral+'곳</b></span>'+
+    '<span><small>공격 가능</small><b>'+attackable+'곳</b></span>'+
+    '<span><small>보호 중</small><b>'+protectedCount+'곳</b></span>'+
     '<span class="world-map-income-summary"><small>내 거점 주간 순수익</small><b>'+money(weeklyIncome)+'</b></span></div></div>'+
     '<div class="world-map-toolbar"><span class="world-map-toolbar-label">지도 표시</span>'+
     '<div class="world-map-mode-group" role="group" aria-label="패권 지도 표시 모드">'+modes+'</div>'+

@@ -15,6 +15,7 @@ function harness(){
     uiStateMessage:(_kind,title,detail)=>'<p>'+title+' '+detail+'</p>',
     labels:{mission_gross_reward:'임무 보상',territory_gross:'구역 수입',
       weekly_wages:'문파원 주급',facility_upkeep:'시설 유지비'},
+    roleIcon:()=>'',
     portrait:()=>'<span class="portrait-icon"></span>',
     heroTag:()=>'<small class="hero-tag">네임드</small>',
     bindPortraits:()=>{},

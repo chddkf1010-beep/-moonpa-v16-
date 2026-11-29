@@ -76,7 +76,15 @@ def handle(path, raw_payload):
         if view['enemy'] is None:
             raise ValueError('현재 선택할 수 있는 상대 구역이 없습니다.')
         plan=prebattle.deputy_pick(view['roster'],prebattle.enemy_signals(view['enemy']))
-        return json.dumps(dict(view=view,plan=plan),ensure_ascii=False)
+        before=None
+        try:
+            if 'data' in body:
+                _, current=prebattle.validate(game,view['mode'],view['zone_id'],body['data'])
+                before=prebattle.diagnose(view['roster'],current['formation'])
+        except ValueError:
+            pass
+        diagnosis=prebattle.diagnose(view['roster'],plan['formation']) if len(plan['formation'])==8 else None
+        return json.dumps(dict(view=view,plan=plan,before=before,diagnosis=diagnosis),ensure_ascii=False)
     if path == 'prebattle_preview':
         return json.dumps(prebattle.preview(game,body['mode'],body['zone_id'],body['data']),ensure_ascii=False)
     if path == 'prebattle_save':

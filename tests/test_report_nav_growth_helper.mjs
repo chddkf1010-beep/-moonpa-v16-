@@ -132,3 +132,12 @@ test('the mobile action shares the desktop planning and review handlers',async()
   nodes.get('#mobile-month-primary').click();
   assert.equal(ui.realm.advances,1);
 });
+
+test('headquarters uses actual season, treasury and pending assignment data',()=>{
+  const ui=office();
+  ui.eval("state.zones.push({id:5,tier:4,owner:8,name:'노구진',selectable:true});draft.zone=5;showOffice()");
+  const html=ui.realm.fakePanel.innerHTML;
+  assert.match(html,/guild-badge/);
+  assert.match(html,/쌤문 본부.*4부 3위 · 보유 영지 1곳.*2시즌 4개월차/s);
+  assert.match(html,/5,794냥.*\+620냥.*진행 가능.*노구진/s);
+});

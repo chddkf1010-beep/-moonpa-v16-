@@ -4,6 +4,8 @@ import {join} from 'node:path';
 import {test} from 'node:test';
 import vm from 'node:vm';
 
+const officeSource=readFileSync(join(import.meta.dirname,'..','management.js'),'utf8');
+const identity=officeSource.slice(officeSource.indexOf('function guildIdentity('),officeSource.indexOf('function roleIcon('));
 const source=readFileSync(join(import.meta.dirname,'..','world-map.js'),'utf8');
 function harness() {
   const state={
@@ -26,7 +28,7 @@ function harness() {
     powerLabel:value=>typeof value==='number'?value.toFixed(1):'—'
   };
   vm.createContext(context);
-  vm.runInContext(source,context,{filename:'world-map.js'});
+  vm.runInContext(identity+source,context,{filename:'world-map.js'});
   return {state,context,render:()=>vm.runInContext('renderWorldMap()',context)};
 }
 test('real owner and defense power render without hardcoded demo data',()=>{
@@ -171,4 +173,15 @@ test('every division selects its own plate and all real sites remain selectable'
   }
   vm.runInContext('worldMapAllNames=true',context);
   assert.match(render(),/mode-owner show-names/);
+});
+
+test('attackability, protection shield and defense risk follow map data',()=>{
+  const {state,render}=harness();
+  state.world_map[0].protected_until=8;
+  const html=render();
+  assert.match(html,/map-protected[^>]*data-world-zone="47"/);
+  assert.match(html,/map-protection-shield/);
+  assert.match(html,/map-faction-glyph/);
+  assert.match(html,/map-attackable[^>]*data-world-zone="49"/);
+  assert.match(html,/수비 위험도 높음/);
 });

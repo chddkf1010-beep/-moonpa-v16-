@@ -1067,6 +1067,7 @@ class Campaign:
     def draft_view(self):
         team = market_intel.team_snapshot(self)
         lineup = dict(size=len(team['members']), source=team['source'],
+                      members=[dict(id=f['id'],role_id=f['role_id'],ca=f['ca']) for f in team['members']],
                       role_counts=team['role_counts'], role_needs=team['role_needs'])
         return dict(lineup=lineup, round=self.draft_round, position=self.draft_cursor+1, picks=self.draft_picks,
                     roster_full=len(self.guild.fighters)>=economy.MAX_ROSTER,

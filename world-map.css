@@ -120,3 +120,20 @@
 @media(prefers-reduced-motion:reduce){
   .world-map-province,.world-map-mode-group button{transition:none}
 }
+
+.world-map-art { filter: brightness(.62) saturate(.7); }
+.world-map-svg.mode-owner .world-map-province { fill-opacity: .22; stroke: #20332c; stroke-width: 1; }
+.world-map-svg.mode-owner .world-map-node:is(:hover,:focus-visible) .world-map-province { fill-opacity: .42; }
+.world-map-svg .world-map-node.map-attackable .world-map-province { stroke: #dfb967; stroke-width: 1.5; }
+.world-map-svg .world-map-node:is(.selected,.map-target) .world-map-province { stroke: #fff2be; stroke-width: 3; fill-opacity: .5; }
+.map-faction-flag { stroke: #111812; stroke-width: 1.4; }
+.map-faction-glyph { fill: none; stroke: #111a14; stroke-width: 1.45; stroke-linejoin: round; stroke-linecap: round; }
+.map-protection-shield { fill: #203b34; stroke: #cee4d7; stroke-width: 1.3; stroke-linecap: round; }
+.world-map-node:is(.selected,.map-target) .world-map-halo { animation: map-target-pulse 1.8s ease-in-out infinite; }
+@keyframes map-target-pulse { 50% { stroke-opacity: .38; stroke-width: 3.5; } }
+@media (prefers-reduced-motion:reduce) { .world-map-node:is(.selected,.map-target) .world-map-halo { animation: none; } }
+
+.map-risk-dot { stroke: #131c16; stroke-width: 1.2; }
+.map-risk-dot.risk-low { fill: #84ba9d; }
+.map-risk-dot.risk-medium { fill: #e6bd67; }
+.map-risk-dot.risk-high { fill: #ee967d; }

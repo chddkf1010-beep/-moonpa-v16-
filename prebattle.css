@@ -35,3 +35,24 @@
 .prebattle-foot a{color:var(--gold)}
 @media(max-width:950px){.prebattle-layout{grid-template-columns:1fr}.prebattle-enemy .wood{position:static}}
 @media(max-width:640px){.prebattle-slots,.prebattle-leader-grid{grid-template-columns:1fr}.prebattle-slot-head{grid-template-columns:minmax(0,1fr) 120px}.prebattle-page{gap:9px}}
+
+.field-board { background: #17271e; border: 1px solid #536d5e; }
+.field-board-grid { display: grid; grid-template-columns: minmax(0,1fr) 2px minmax(0,1fr); gap: .75rem; margin: .75rem 0; }
+.field-divider { background: repeating-linear-gradient(#9fad9d 0 5px,transparent 5px 10px); }
+.field-side { display: grid; align-content: start; gap: .55rem; }
+.field-side h4 { margin: 0; }
+.field-lane { display: grid; gap: .35rem; padding: .55rem; border: 1px solid #4d5f52; border-radius: 6px; background: #273a2d; }
+.field-lane:last-child { background: #1e2d25; }
+.field-lane strong { color: #cad9cd; font-size: .85rem; }
+.field-lane > div,.field-pool { display: flex; flex-wrap: wrap; gap: .35rem; }
+.field-unit,.field-pool button { border: 1px solid var(--role-tone,#536459); border-radius: 4px; padding: .35rem .5rem; background: #142019; color: #eff3eb; font-size: .78rem; }
+.field-unit.field-empty { border-style: dashed; color: #bbcbbe; }
+.field-pool button[aria-pressed=true] { background: #ead097; color: #181a13; }
+.field-reserves summary { cursor: pointer; margin-bottom: .4rem; }
+.field-comparison { background: #21332a; border: 1px solid #536d5e; padding: .65rem; border-radius: .4rem; }
+.field-comparison p { margin: .2rem 0; }
+@media(max-width:480px) { .field-board-grid { gap: .42rem; }.field-lane { padding: .35rem; } }
+
+.field-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; margin-bottom: .75rem; }
+.field-metrics label { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .25rem; align-items: baseline; font-size: .83rem; cursor: default; }
+.field-metrics progress { grid-column: 1/-1; }

@@ -223,6 +223,53 @@ function advancePhase() {
   request('advance_phase',{phase:state.phase});
 }
 
+function guildIdentity(id) {
+  const numberId=Number(id)||0;
+  const hue=(numberId*137.508+158)%360;
+  const spines=['M2 11L8 3l6 8M5 11h6','M3 8h10M8 3v10M5 5l6 6m0-6-6 6','M2 8l6-5 6 5-6 5zM6 8h4',
+    'M3 11c0-6 10-6 10 0M5 11c0-3 6-3 6 0','M3 12L8 4l5 8M3 6h10','M3 5l5 7 5-7M3 9h10','M3 12l10-8M4 4l8 8','M3 7l5-4 5 4v4l-5 2-5-2z'];
+  const outer=['','M2 2h12v12H2z','M8 1l7 4v6l-7 4-7-4V5z','M8 1a7 7 0 1 1 0 14 7 7 0 1 1 0-14z'];
+  const index=((numberId%32)+32)%32;
+  return {color:`hsl(${hue.toFixed(0)} 43% 68%)`,path:spines[index%8]+outer[Math.floor(index/8)]};
+}
+
+function guildBadge(id) {
+  const identity=guildIdentity(id);
+  return `<svg class="guild-badge" viewBox="0 0 24 26" aria-hidden="true" style="--guild-color:${identity.color}">
+    <path class="guild-banner" d="M2 2h20v15l-10 7L2 17z"/><path class="guild-symbol" transform="translate(4 3)" d="${identity.path}"/></svg>`;
+}
+
+function roleIcon(role) {
+  const paths=['M8 1l5 2v4c0 4-5 7-5 7S3 11 3 7V3zM8 4v6',
+    'M4 12L12 3l2-1-1 4-8 7M3 10l4 4m-4 0 2-2',
+    'M4 2c8 2 8 10 0 12L7 8zM1 8h13m-2-2 2 2-2 2',
+    'M5 2h7v9l-2-1-3 1-2 2V2m2 3h3M7 7h3',
+    'M8 13c0-5 3-8 6-9 0 4-2 7-6 9m0 0C4 12 2 9 2 6c3 0 6 2 6 7m0-4L6 3l2-2 2 2-2 6',
+    'M5 10l6-8 3-1-1 4-6 7m-4-3 5 4m-5 1 3-3'];
+  return paths[role]?`<svg class="role-icon role-icon-${Number(role)}" viewBox="0 0 16 16" aria-hidden="true"><path d="${paths[role]}"/></svg>`:'';
+}
+
+function candidateRecommendations(candidates, needs) {
+  return new Set(candidates.filter(f=>f.eligible!==false&&(needs[f.role_id]??0)>0)
+    .sort((a,b)=>(needs[b.role_id]-needs[a.role_id])||((b.pa-b.ca)-(a.pa-a.ca))||b.ca-a.ca||a.id-b.id)
+    .slice(0,3).map(f=>f.id));
+}
+
+function candidateBadges(f, {counts,needs,featured,team=[],cash}) {
+  const have=counts[f.role_id], role=DRAFT_ROLE_NAMES[f.role_id];
+  const current=team.filter(member=>member.role_id===f.role_id).map(member=>member.ca);
+  const badges=[];
+  if(featured.has(f.id))badges.push(['recommend','추천']);
+  if(needs[f.role_id]>0&&role)badges.push(['need',role+' 보강']);
+  if(f.pa>=150)badges.push(['potential','고잠재력']);
+  if(f.eligible!==false&&current.length&&f.ca>Math.min(...current))badges.push(['potential','주력 편입 후보']);
+  if(f.notable||f.rarity==='named'||f.rarity==='legend')badges.push(['potential',f.notable?.rarity==='legend'||f.rarity==='legend'?'전설':'네임드']);
+  if(Number.isFinite(cash)&&f.fee>0&&(f.fee>cash*.5||['insufficient_cash','unfunded'].includes(f.reason)))badges.push(['burden','계약금 부담']);
+  if(have>=2&&!needs[f.role_id])badges.push(['note','이미 충분한 역할']);
+  return badges.length?`<span class="candidate-badges">${badges.map(([tone,label])=>
+    `<span class="candidate-badge badge-${tone}">${escapeText(label)}</span>`).join('')}</span>`:'';
+}
+
 const DRAFT_ROLE_NAMES=['수호','무인','사수','주술','치유','암살'];
 const DRAFT_PREFS_KEY='moonpa.draft.preferences.v1';
 let draftPreferences;
@@ -264,13 +311,14 @@ function draftFilterCandidates(candidates,role,needOnly,needs) {
     .map(f=>({...f,need:needs[f.role_id]||0}));
 }
 
-function draftCandidateCard(fighter, counts, full) {
+function draftCandidateCard(fighter, counts, full, badges) {
   const fit=draftReinforcement(fighter,counts);
   return `<li><article class="draft-card">
     <header class="draft-card-identity"><span class="member-face">${portrait(fighter)}</span>
-      <div><h3>${escapeText(fighter.name)}</h3><p>${escapeText(fighter.role)} · ${fighter.age}세</p></div></header>
+      <div><h3>${escapeText(fighter.name)}</h3><p>${roleIcon(fighter.role_id)}${escapeText(fighter.role)} · ${fighter.age}세</p></div></header>
     <dl class="draft-card-values"><div><dt>현재 전력</dt><dd>${number(fighter.ca)}</dd></div>
-      <div><dt>잠재력</dt><dd>${number(fighter.pa)}</dd></div><div><dt>주급</dt><dd>${money(fighter.wage)}</dd></div></dl>
+      <div><dt>잠재력</dt><dd>${number(fighter.pa)}</dd><small>성장 +${number(Math.max(0,Math.round((fighter.pa-fighter.ca)*10)/10))}</small></div><div><dt>주급</dt><dd>${money(fighter.wage)}</dd></div></dl>
+    ${badges?candidateBadges(fighter,badges):''}
     ${fit?`<p class="draft-card-fit"><strong class="draft-fit-badge">${fit.badge}</strong> ${fit.reason}</p>`:''}
     <button type="button" class="primary" data-pick="${fighter.id}" aria-label="${escapeText(fighter.name)} 지명" ${full?'disabled':''}>지명</button>
   </article></li>`;
@@ -325,6 +373,7 @@ function showOpening() {
   const draftRole=draftPreferences.role, draftNeedOnly=hasLineup&&draftPreferences.needOnly;
   memberOrders.set('draft',{key:draftPreferences.key,ascending:draftPreferences.ascending});
   const sorted=sortMembers('draft',draftFilterCandidates(draft.candidates,draftRole,draftNeedOnly,needs),'pa');
+  const badges={counts,needs,featured:draft.roster_full?new Set():candidateRecommendations(draft.candidates,needs),team:draft.lineup.members??[]};
   const roleCount=role=>draft.candidates.filter(f=>f.role_id===role).length;
   screen.innerHTML=`${stats()}<section class="wood"><h2>신인 드래프트 · ${draft.round}/5라운드</h2>
     <p>라운드 ${draft.position}번째 순번 · 지명 ${draft.picks.length}/5명</p>
@@ -345,7 +394,7 @@ function showOpening() {
       ${[['all','전체',draft.candidates.length],...DRAFT_ROLE_NAMES.map((name,role)=>[String(role),name,roleCount(role)])]
         .map(([value,label,count])=>`<button type="button" data-draft-role="${value}" aria-pressed="${draftRole===value}">${label} <small>${count}</small></button>`).join('')}
     </div>
-    ${sorted.length?`<ul class="draft-cards" aria-label="드래프트 후보">${sorted.map(f=>draftCandidateCard(f,counts,draft.roster_full)).join('')}</ul>`:
+    ${sorted.length?`<ul class="draft-cards" aria-label="드래프트 후보">${sorted.map(f=>draftCandidateCard(f,counts,draft.roster_full,badges)).join('')}</ul>`:
     uiStateMessage('empty','조건에 맞는 신인 후보가 없습니다.','필터를 초기화하거나 이번 순번을 넘길 수 있습니다.')}</section>`;
   bindSort(screen,'draft',()=>{
     Object.assign(draftPreferences,memberOrders.get('draft'));
@@ -828,7 +877,8 @@ function showSectProfile(data) {
 function showOffice() {
   const report=state.week_report;
   const planning=state.phase==='ready'&&!state.dead;
-  const priority=officePriority(state.phase,state.dead,planning?monthlyChecksFor(state,draft).rows:[]);
+  const checks=planning?monthlyChecksFor(state,draft):null;
+  const priority=officePriority(state.phase,state.dead,checks?.rows??[]);
   const ready=state.roster.filter(f=>!f.injured&&!f.expedition);
   const injured=state.roster.filter(f=>f.injured);
   const recovered=(report?.members||[]).filter(f=>f.injured_before&&!f.injured);
@@ -867,20 +917,28 @@ function showOffice() {
     ...(planning?activeTasks.map(task=>`<li><span><strong>진행 중인 원정</strong><small>${escapeText(task.title)}</small></span><button type="button" data-expedition="${escapeText(task.id)}">선택하기</button></li>`):[])
   ];
   panel().innerHTML=`<div class="office-home">
-    <div class="office-banner"><h2>운영실</h2><p>${state.tier}부 · ${escapeText(state.guild_name)}</p></div>
-    ${sectionLinks('운영실 섹션',[...(priority?[['office-priority','지금 해야 할 일']]:[]),['office-finance-section','재정'],['office-season','시즌 현황']])}
-    ${priority?`<section id="office-priority" class="office-priority" tabindex="-1">
-      <h3>지금 해야 할 일</h3>
-      ${uiStateMessage(priority.tone,priority.title,priority.detail,`<button type="button" class="primary" data-office="${priority.tab}">${priority.action}</button>`)}
-    </section>`:''}
+    <section id="office-priority" class="office-banner office-hq" tabindex="-1">
+      <div class="hq-title">${guildBadge(state.guild)}<div><h2>${escapeText(state.guild_name)} 본부</h2>
+        <p>${state.tier}부 ${state.rank}위 · 보유 영지 ${holdings.length}곳</p></div>
+        <span class="hq-clock">${state.season}시즌 ${state.month}개월차</span></div>
+      <dl class="hq-metrics"><div><dt>보유 은자</dt><dd>${money(state.cash)}</dd></div>
+        <div><dt>이번 달 기본 예상 수지</dt><dd class="${forecast.net<0?'office-risk':'office-gain'}">${signedMoney(forecast.net)}</dd></div>
+        <div><dt>진행 상태</dt><dd class="month-check-${priority?.tone??'ready'}">${checks?monthlyCheckStatus(checks.rows).label:state.phase==='report'?'결산 완료':'운영 현황'}</dd></div></dl>
+      ${checks?`<div class="hq-lineup"><span>수비대 <b>${checks.defenders.length}/8</b></span>
+        <span>목표 <b>${selected&&!state.tournament?.window?siteName(selected.id,selected.name):'미지정'}</b></span>
+        <span>공격대 <b>${checks.attack.length}/8</b></span></div>`:''}
+      ${priority?`<div class="hq-next"><div><small>지금 해야 할 일</small><strong>${priority.title}</strong><p>${priority.detail}</p></div>
+        <button type="button" class="primary" data-office="${priority.tab}">${priority.action}</button></div>`:''}
+    </section>
+    ${sectionLinks('운영실 섹션',[['office-priority','문파 본부'],['office-finance-section','재정'],['office-season','시즌 현황']])}
     <div class="office-summary-grid">
-      <section class="office-card"><h3>이번 달 확인 사항</h3>
+      <section class="office-card office-major-card"><h3>이번 달 확인 사항</h3>
         ${tasks.length?`<ul class="office-tasks">${tasks.join('')}</ul>`:uiStateMessage('empty','추가로 확인할 항목이 없습니다.')}
       </section>
       <section class="office-card"><h3>문파 변화</h3>
         <dl class="office-lines"><dt>출전 가능</dt><dd>${ready.length}명</dd><dt>부상</dt><dd class="${injured.length?'office-risk':''}">${injured.length}명</dd>
           ${recovered.length?`<dt>최근 결산에서 복귀</dt><dd>${recovered.length}명</dd>`:''}</dl></section>
-      <section id="office-finance-section" class="office-card" tabindex="-1"><h3>이번 달 재정</h3>
+      <section id="office-finance-section" class="office-card office-major-card" tabindex="-1"><h3>이번 달 재정</h3>
         <dl class="office-lines"><dt>기본 예상 수입</dt><dd>${money(forecast.income)}</dd><dt>고정 지출</dt><dd>${money(forecast.expense)}</dd>
           <dt class="office-total">기본 예상 잔액</dt><dd class="office-total ${forecast.cash<0?'office-risk':'office-gain'}">${money(forecast.cash)}</dd></dl>
         <details class="office-more" id="office-finance"><summary>계산 근거·자금 운용 보기</summary>${treasuryForecast()}${treasuryPolicyControl()}</details></section>
@@ -906,7 +964,7 @@ function showOffice() {
         ${!growth.length&&!injured.length?uiStateMessage('empty','최근 전력 상승이나 부상 기록이 없습니다.'):''}
         <div class="office-links">${action('roster','문파원 보기')}</div></section>
       <section class="office-card"><h3>보유 영지</h3>
-        ${holdings.length?`<dl class="office-lines">${holdings.map(z=>`<dt>${siteName(z.id,z.name)}</dt>
+        ${holdings.length?`<dl class="office-lines">${holdings.map(z=>`<dt>${guildBadge(z.owner)} ${siteName(z.id,z.name)}</dt>
           <dd>${Number.isFinite(z.weekly_net)?signedMoney(z.weekly_net)+'/주':'—'}</dd>`).join('')}</dl>`:uiStateMessage('empty','보유 영지가 없습니다.','패권지도에서 점령할 수 있는 영지를 확인하세요.')}
         <div class="office-links">${action('league','패권지도 보기')}</div></section>
     </div></div>`;
