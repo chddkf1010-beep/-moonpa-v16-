@@ -317,3 +317,13 @@
 @media(max-width:640px){.campaign-hud .hud-power,.campaign-hud .hud-forecast{display:none}.campaign-hud .hud-metric+.hud-metric{margin-inline-start:0}.campaign-hud .hud-metric{font-size:.83rem}.office-action-board .office-tasks>.office-action-row{padding:8px}}
 
 .office-settled-deltas{border-top:1px solid #ffffff18;padding:9px 0 3px;color:#c8d0c4;font-size:.82rem}.office-settled-deltas>div{display:flex;flex-wrap:wrap;gap:8px 16px;margin-top:4px}.office-settled-deltas span{white-space:nowrap}.office-settled-deltas span small{font-size:inherit}
+
+/* Roster batch actions */
+.roster-batch{border:1px solid #67756a;background:#26352d;border-radius:8px;padding:12px;margin:12px 0;display:grid;gap:8px}
+.roster-batch-top{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.roster-batch .controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.roster-batch label{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.roster-batch button{font-size:.84rem}
+.roster-select{width:18px;height:18px;flex-shrink:0;accent-color:#b3c8a8;margin:0 3px 0 0}
+.roster-rich-row:has(.roster-select:checked){background:#809d7722}
+@media(max-width:640px){.roster-batch{padding:9px}.roster-batch .controls button{flex:1 1 auto}.roster-batch .controls label{flex-basis:100%}}
