@@ -15,6 +15,7 @@ import argparse, collections, csv, json, math, random, statistics, time
 from dataclasses import dataclass
 from pathlib import Path
 import moonpa_world_v15 as old
+import moonpa_annual_training as annual_training
 import moonpa_market as market
 import moonpa_missions as mission_content
 import moonpa_long_missions as expedition_content
@@ -1043,7 +1044,11 @@ def train_week(w, g, plan, week, invest):
                 if f.fid in w.spells:
                     w.spells[f.fid].mentor += 4
 
-    def update(f, base, xp, training=False):
+    program = annual_training.selected(w, g)
+    ordinary_modifiers = annual_training.modifiers(program)
+    battle_modifiers = annual_training.modifiers(program,battle=True)
+
+    def update(f, base, xp, training=False, battle=False):
         if not f.injured:
             gap = max(0, f.pa - f.ca)
             mentor_bonus = 1.12 if training and f.development.mentor_id is not None else 1
@@ -1052,21 +1057,22 @@ def train_week(w, g, plan, week, invest):
                 gain *= multiplier * mentor_bonus * facility_bonus
                 focus=(getattr(w,'training_focus',{}).get(f.fid,'balanced')
                        if g.gid==w.player else 'balanced')
-                f.development.train(f, gain, focus=focus)
+                f.development.train(f, gain, focus=focus, modifiers=ordinary_modifiers if program!=annual_training.DEFER else None)
             elif gain > 0:
                 for i, value in enumerate(f.development.attributes):
-                    f.development.attributes[i] = min(200, value + gain)
+                    modifier = battle_modifiers[i] if battle else ordinary_modifiers[i]
+                    f.development.attributes[i] = min(200, value + gain * modifier)
                 f.development.refresh(f)
-            old.advance_experience(f, xp)
+            old.advance_experience(f, annual_training.experience(program,xp,battle=battle,training=training))
 
     for f in plan['training']:
         update(f, .80, 12, True)
     for f in plan['second'] + plan.get('overflow_bench', []):
         update(f, .60, 9, True)
     for f in plan['attack']:
-        update(f, .40, 24 + 8 * plan['attack_won'])
+        update(f, .40, 24 + 8 * plan['attack_won'], battle=plan.get('annual_attacked',False))
     for f in plan['defend']:
-        update(f, .32, 13)
+        update(f, .32, 13, battle=plan.get('annual_defended',False))
     for team in plan['missions']:
         for f in team:
             update(f, .34, 22)

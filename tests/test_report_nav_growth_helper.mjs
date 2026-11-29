@@ -16,7 +16,7 @@ function office(phase='ready'){
     state:{phase,season:2,month:4,month_weeks:4,cash:5794,guild:7,guild_name:'쌤문',tier:4,rank:3,
       roster:[{id:1,role:'수호형',name:'철무진',contract_end:2,injured:2}],
       zones:[{id:0,owner:7,tier:4,name:'옥문소관',protected_until:112}],
-      world_map:[{id:0,owner:7,name:'옥문소관',protected_until:112,weekly_net:295}],
+      world_map:[{id:0,owner:7,tier:4,name:'옥문소관',protected_until:112,weekly_net:295}],
       operations:{clock:112},
       treasury:{policy:'balanced',forecast:{income:890,fixed:720,garrison:15,zone:890}},
       league:{groups:[{tier:4,members:[{rank:3,name:'쌤문',player:true,score:39}]}]},
@@ -57,8 +57,8 @@ test('the office groups actual decisions and finance before the season dashboard
   const ui=office();
   ui.eval('showOffice()');
   const html=ui.realm.fakePanel.innerHTML;
-  assert.match(html,/수비대 편성 검토[\s\S]*옥문소관 · 0\/8명/);
-  assert.match(html,/계약 만료 예정 1명/);
+  assert.match(html,/수비대 편성 검토[\s\S]*옥문소관 · 보호 종료 · 0\/8명/);
+  assert.match(html,/시즌 말 계약 만료[\s\S]*철무진 · 총 1명/);
   assert.match(html,/기본 예상 잔액[\s\S]*6,414냥/);
   assert.match(html,/이번 시즌 현황[\s\S]*쌤문[\s\S]*부상 2주 남음[\s\S]*295냥\/주/);
   assert.ok(html.indexOf('지금 해야 할 일')<html.indexOf('이번 시즌 현황'));

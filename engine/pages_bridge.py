@@ -92,6 +92,13 @@ def handle(path, raw_payload):
         return json.dumps(prebattle.preview(game,body['mode'],body['zone_id'],body['data']),ensure_ascii=False)
     if path == 'prebattle_save':
         return json.dumps(prebattle.save(game,body['mode'],body['zone_id'],body['data']),ensure_ascii=False)
+    if path in ('annual_training_choose', 'annual_training_ack'):
+        import moonpa_annual_training as annual_training
+        if path == 'annual_training_choose':
+            annual_training.choose(game,body['season'],body['key'])
+        else:
+            annual_training.acknowledge(game,body['season'])
+        return json.dumps(game.overview(), ensure_ascii=False)
     if path == 'advance_phase':
         game.advance_phase(body['phase'])
         return json.dumps(game.overview(), ensure_ascii=False)

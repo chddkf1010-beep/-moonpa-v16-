@@ -23,7 +23,7 @@ const labels = {basic_operating_income:'기본 운영수입',landless_support:'�
   mission_gross_reward:'임무 보상', mission_preparation:'임무 준비비',
   expedition_preparation:'원정 준비비', expedition_upkeep:'원정 유지비',
   expedition_reward:'원정 최종 보상',elite_preparation:'정예 임무 준비비',elite_reward:'정예 임무 보상', paid_training:'훈련비',
-  paid_investment:'육성 투자', fa_signing_fee:'계약금', transfer_fee:'이적료',
+  paid_investment:'육성 투자', annual_group_training:'연초 단체훈련비', fa_signing_fee:'계약금', transfer_fee:'이적료',
   mentor_fee:'사부 지도비', league_sponsor:'리그 후원금',
   garrison_cost:'주둔 비용', no_territory_livelihood:'과거 생계 임무 수입', league_champion_award:'리그 우승 상금',league_runnerup_award:'리그 준우승 상금',dissolution_cash_sink:'문파 청산'};
 
@@ -283,6 +283,99 @@ function openOfficeNotices(){
   paint();document.body.append(dialog);dialog.showModal();
 }
 
+function growthChange(value) {
+  return (value>0?'+':'')+number(value);
+}
+
+function growthEvolution(pair) {
+  return pair[0]==null?'—':number(pair[0])+' → '+number(pair[1])+
+    ' ('+growthChange(Math.round((pair[1]-pair[0])*100)/100)+')';
+}
+
+function annualTrainingLine(report) {
+  return `<p class="annual-growth-line"><strong>올해 단체훈련 · ${escapeText(report.name)}</strong>
+    · 평균 CA ${growthEvolution(report.ca)} · 성장 ${report.growth}/${report.members}명 · 무공 숙련 +${report.mastery}단계</p>`;
+}
+
+function showAnnualTrainingDialog() {
+  const annual=state.annual_training;
+  if(state.dead||!annual||(!annual.choices.length&&!annual.half_pending))return false;
+  if(document.querySelector('.annual-training-dialog[open],.monthly-settlement-modal[open]'))return true;
+  const choose=annual.choices.length>0;
+  const h=annual.half;
+  const dialog=document.createElement('dialog');
+  dialog.className='wood annual-training-dialog';
+  dialog.setAttribute('aria-labelledby','annual-training-title');
+  function choicePage() {
+    return `<h2 id="annual-training-title">제${state.season}시즌 연초 단체훈련</h2>
+      <p>올해 한 번 선택합니다. 실제 수련과 전투에 참여할 때 성장 보정이 적용됩니다.</p>
+      <p><b>보유 은자 ${money(state.cash)}</b> · ${state.tier}부 적용 비용</p>
+      <fieldset><legend>훈련 선택</legend>${annual.choices.map(o=>`<label class="annual-option">
+        <input type="radio" name="training-program" value="${escapeText(o.key)}">
+        <span><b>${escapeText(o.name)}</b><small>${escapeText(o.effect)}</small>
+        ${o.key==='inner'?'<small>레벨업으로 무공 포인트를 얻습니다.</small>':''}</span>
+        <span class="${o.shortfall?'office-risk':''}">${money(o.cost)}
+        ${o.shortfall?`<small>${money(o.shortfall)} 부족</small>`:''}</span></label>`).join('')}</fieldset>
+      <div class="controls"><button type="button" data-annual-defer>올해는 보류</button>
+        <button type="button" class="primary" data-annual-confirm disabled>훈련 실시</button></div>
+      <p class="muted-copy">보류하면 비용과 연간 성장 보정이 적용되지 않습니다.</p>`;
+  }
+  function halfPage() {
+    const most=h.rows.find(row=>row.ca>0);
+    const mastery=[...h.rows].sort((a,b)=>b.mastery-a.mastery||a.id-b.id)[0];
+    const cards=[['평균 전력 (CA)',growthEvolution(h.ca)],['평균 레벨',growthEvolution(h.level)],
+      ['성장 인원',h.growth+'/'+h.members+'명'],['무공 숙련','+'+h.mastery+'단계'],
+      ['점령·방어 본선',h.wins+'승 '+h.losses+'패'],['새로 합류',h.arrivals+'명']];
+    return `<h2 id="annual-training-title">제${h.season}시즌 상반기 중간집계</h2>
+      <p><strong>단체훈련 · ${escapeText(h.name)}</strong> · ${h.cost?money(h.cost):'지출 없음'}</p>
+      <dl class="annual-growth-kpis">${cards.map(([label,value])=>`<div><dt>${label}</dt><dd>${value}</dd></div>`).join('')}</dl>
+      <small>시즌 ${h.start_week}주차부터 26주차까지의 실측치 · 시작과 종료에 모두 소속된 문파원 기준</small>
+      ${most||mastery?.mastery>0?`<section><h3>성장 MVP</h3>
+        ${most?`<p>전력 · <b>${escapeText(most.name)}</b> ${growthChange(most.ca)} CA</p>`:''}
+        ${mastery?.mastery>0?`<p>무공 · <b>${escapeText(mastery.name)}</b> 숙련 ${growthChange(mastery.mastery)}단계</p>`:''}</section>`:''}
+      ${annual.warnings.length?`<section><h3>하반기 확인 사항</h3><ul>${annual.warnings.map(w=>`<li>${escapeText(w)}</li>`).join('')}</ul></section>`:''}
+      <details class="annual-growth-detail"><summary>상세 성장표</summary>
+        <div class="table-scroll"><table><thead><tr><th>문파원</th><th>CA</th><th>레벨</th><th>숙련</th><th>방어</th></tr></thead>
+          <tbody>${h.rows.map(row=>`<tr><th>${escapeText(row.name)}</th><td>${number(row.ca_before)} → ${number(row.ca_after)}</td>
+            <td>${growthChange(row.levels)}</td><td>${growthChange(row.mastery)}</td><td>${growthChange(row.defense)}</td></tr>`).join('')}</tbody></table></div>
+      </details><div class="controls"><button type="button" class="primary" data-annual-ack>확인</button></div>`;
+  }
+  dialog.innerHTML=(choose?choicePage():halfPage())+'<p class="office-risk" data-annual-error role="alert"></p>';
+  dialog.addEventListener('cancel',e=>e.preventDefault());
+  const submit=async(path,payload)=>{
+    if(busy)return;
+    busy=true;
+    const enabled=[...dialog.querySelectorAll('button:not(:disabled),input:not(:disabled)')];
+    enabled.forEach(node=>node.disabled=true);
+    try{
+      state=await callEngine(path,{season:state.season,...payload});
+      dialog.close();
+      dialog.remove();
+    }catch(e){
+      dialog.querySelector('[data-annual-error]').textContent=e.message;
+      enabled.forEach(node=>node.disabled=false);
+      return;
+    }finally{busy=false;}
+    render();
+  };
+  if(choose){
+    const confirm=dialog.querySelector('[data-annual-confirm]');
+    const selected=()=>annual.choices.find(o=>o.key===dialog.querySelector('input:checked')?.value);
+    dialog.addEventListener('change',()=>{
+      const option=selected();
+      confirm.disabled=!option||option.shortfall>0;
+      confirm.textContent=option?.shortfall?'훈련비 부족':option?`${money(option.cost)} · 훈련 실시`:'훈련 실시';
+    });
+    confirm.onclick=()=>submit('annual_training_choose',{key:selected().key});
+    dialog.querySelector('[data-annual-defer]').onclick=()=>submit('annual_training_choose',{key:'defer'});
+  }else{
+    dialog.querySelector('[data-annual-ack]').onclick=()=>submit('annual_training_ack',{});
+  }
+  document.body.append(dialog);
+  dialog.showModal();
+  return true;
+}
+
 let shownMonthlySettlement=null;
 function showMonthlySettlement(){
   const summary=monthlySettlementSummary(state);
@@ -318,6 +411,7 @@ function showMonthlySettlement(){
   <div class="settle-kpis">${summary.metrics.map(m=>`<div><small>${escapeText(m.label)}</small><strong class="settle-${m.kind}">${escapeText(m.value)}</strong>${m.sub?`<small class="settle-${m.kind}">${escapeText(m.sub)}</small>`:''}</div>`).join('')}</div>
   ${summary.major&&summary.events.length?`<h3>주요 사건</h3><ul>${summary.events.map(e=>`<li class="settle-${e.kind}">${e.kind==='gain'?'✓ 성과':e.kind==='risk'?'! 주의':'· 변화'} · ${escapeText(e.label)}</li>`).join('')}</ul>`:''}
   ${summary.next.length?`<section class="settle-next"><h3>다음 단계 확인 사항</h3><ul>${summary.next.map(n=>`<li>· ${escapeText(n.label)}</li>`).join('')}</ul></section>`:''}
+  ${state.week_report.annual_growth?annualTrainingLine(state.week_report.annual_growth):''}
   <div class="settle-actions">${review?'':'<button type="button" data-settle-detail>상세 기록 보기</button>'}
   <button type="button" class="primary" data-settle-confirm autofocus>${review?'계약 검토로':dead?'확인':seasonClosed?'신인 드래프트로':'확인하고 다음 달로'}</button></div>`;
   const dismiss=()=>{dialog.close();dialog.remove();};
@@ -411,7 +505,7 @@ async function management(message = '') {
     if(event.target.matches('[data-treasury-policy]'))
       request('treasury_policy',{policy:event.target.value});
   };
-  showMonthlySettlement();
+  if(!showAnnualTrainingDialog())showMonthlySettlement();
 }
 
 function weeklyActions() {
@@ -1923,6 +2017,7 @@ function showLedger() {
        <span>순위 존호: ${escapeText(honor.rank_title||'수여 없음')} · 다음 시즌에만 유효</span></div>
     <p>특별 존호 신규 획득: ${honor.special_awards.length?honor.special_awards.map(escapeText).join(' · '):'없음'}</p>
     <p>점령전 ${honor.season_wins}/${honor.season_attacks}승 · 방어전 ${honor.season_defenses}승</p>
+    ${report.annual_growth?annualTrainingLine(report.annual_growth):''}
     <div class="controls"><button id="annual-history" type="button">해당 시즌 연대기</button>
       <button id="annual-codex" type="button">강호 명예록</button></div>
     </section>`:'';

@@ -6,6 +6,7 @@ import re
 from types import SimpleNamespace
 
 import moonpa_economy_v15_1 as economy
+import moonpa_annual_training as annual_training
 import moonpa_honors as honors
 import moonpa_market as market
 import moonpa_market_intel as market_intel
@@ -208,6 +209,7 @@ class Campaign:
                     errands=dict(rate=0, limit=0),
                     missions_enabled=False,
                     incoming=incoming.overview(self),
+                    annual_training=annual_training.view(self),
                     transfer_center=self.transfer_center(),
                     player_journal=player_ledger.view(self.world,self.guild,self.season,self.week),
                     tournament=tournament.overview(self),
@@ -919,6 +921,7 @@ class Campaign:
 
     def complete_season_report(self, playoff):
         report = self.week_report
+        report['annual_growth'] = annual_training.finish(self)
         ledger = self.world.money
         capture, start = ledger.capture, len(ledger.entries)
         ledger.capture = True
@@ -2261,6 +2264,8 @@ class Campaign:
             order = self.open_defense(plan,plans,ids,order)
             if 'defense_setup' in plan:
                 return None
+        if self.interactive and annual_training.current(self) is None:
+            annual_training.initialize(self)
         if plan is not None:
             for f in self.guild.fighters:
                 spell = w.spells[f.fid]
@@ -2316,6 +2321,15 @@ class Campaign:
         battle_result = self.record_battle(battle, zone,
             decision=plan.get('capture_decision') if plan else None,
             protection=3 if plan and plan.get('territory_rules')==2 else 2) if battle else None
+        our_plan = plans[self.guild.gid]
+        our_defenses = {event['zone']:not event['won'] for event in incidents
+                        if event['defender']==self.guild.gid}
+        our_defenses.update((row['zone'],row['held']) for row in defense_results)
+        our_plan['annual_defended'] = any(all_defense==self.guild.gid or our_plan['home']==zid
+                                          for zid in our_defenses)
+        our_plan['annual_attacked'] = any(event['attacker']==self.guild.gid for event in incidents)
+        outcomes = ([battle_result['success']] if battle_result else []) + list(our_defenses.values())
+        annual_growth = None
         # Mirror the established partial-week ownership settlement in the report.
         territories = []
         for z in w.zones:
@@ -2339,10 +2353,12 @@ class Campaign:
                 w.trim_roster(g,season)
             economy.assert_world(w)
             growth_dashboard.record_week(self,season,week,plan,battle,zone,defense=contests[0][2] if contests else None)
+            annual_training.observe(self,week,outcomes)
             self.week += 1
             if self.week == 52:
                 economy.one_week(w,season,52)
                 tournament.finalize(self)
+                annual_growth = annual_training.finish(self)
                 # Season-close cash already includes this unplayed week.
                 for held in w.zones:
                     if held.owner == self.guild.gid:
@@ -2444,6 +2460,7 @@ class Campaign:
                                 income=sum(max(0,e['amount']) for e in entries),
                                 expenses=sum(max(0,-e['amount']) for e in entries),
                                 entries=entries, territories=territories, members=members,
+                                annual_growth=annual_growth,
                                 training_report=training_report,
                                 budget=plans[self.guild.gid].get('budget'),
                                 treasury_policy=economy.treasury_policy(w,self.guild),
@@ -2507,6 +2524,12 @@ class Campaign:
                     continue
                 xp = 12 + min(20,u.actions*2) + (8 if u.side == battle.winner else 0)
                 if award_experience:
+                    program = annual_training.selected(w, g)
+                    xp = annual_training.experience(program,xp,battle=True)
+                    if program == 'joint' and f.ca < f.pa:
+                        gain = .04 * economy.old.age_factor(f) * (f.pa-f.ca) / max(1,f.pa)
+                        f.development.attributes = [min(200,value+gain) for value in f.development.attributes]
+                        f.development.refresh(f)
                     economy.old.advance_experience(f,xp)
                 promoted=notables.record_battle(w,f,battle.winner==u.side,
                     sum(1 for e in battle.events if e['kind']=='knockout' and e['actor']==u.id),

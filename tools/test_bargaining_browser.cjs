@@ -27,6 +27,7 @@ const fs=require('fs');
     await preview.getByRole('button',{name:'돌아가기',exact:true}).click();
     if(await page.evaluate(()=>state.cash)!==initialCash)throw Error('FA preview moved cash');
     await page.locator('#market-start-season').click();
+    await page.locator('[data-annual-defer]').click();
     await page.locator('[data-tab="free"]').click({timeout:90000});
     await page.locator('[data-market-compare]').first().waitFor({timeout:90000});
     await page.locator('[data-tab="scout"]').waitFor({timeout:180000});

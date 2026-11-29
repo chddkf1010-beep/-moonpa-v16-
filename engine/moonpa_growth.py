@@ -113,11 +113,13 @@ class Development:
         fighter.ca = self.rating(fighter.role, fighter.pa)
         self.observed_ca_grade = scout_grade(fighter.ca + self.scouting_error)
 
-    def train(self, fighter, amount, focus='balanced'):
+    def train(self, fighter, amount, focus='balanced', modifiers=None):
         # The weekly training gain budget is constant across specialties.
         # Focus changes allocation among attributes, never the amount paid,
         # level XP, mentor effects or number of training weeks.
         factors = training_factors(fighter.role, focus)
+        if modifiers is not None:
+            factors = tuple(factor * bonus for factor,bonus in zip(factors,modifiers))
         for i, value in enumerate(self.attributes):
             self.attributes[i] = min(200, value + amount * factors[i])
         weights = WEIGHTS[fighter.role]

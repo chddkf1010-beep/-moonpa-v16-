@@ -19,6 +19,7 @@ const fs = require('fs');
       else await page.locator('#market-start-season').waitFor({timeout:180000});
     }
     await page.locator('#market-start-season').click();
+    await page.locator('[data-annual-defer]').click();
     await page.locator('.campaign-main-nav [data-tab="roster"]').waitFor({timeout:180000});
     await page.locator('.campaign-main-nav [data-tab="roster"]').click();
     const board=page.locator('#roster-board');

@@ -7,7 +7,7 @@ const app = (async () => {
   py.FS.mkdir(directory);
   const revision = new URL(import.meta.url).searchParams.get("v");
   const files = ['combat_environment','moonpa_month','moonpa_sites','moonpa_notables','moonpa_notable_combat','combat','campaign','moonpa_world_v15','moonpa_economy_v15_1',
-    'moonpa_growth','moonpa_growth_dashboard','moonpa_training_focus','moonpa_training_planner','moonpa_market','moonpa_incoming','moonpa_player_ledger','moonpa_tournament','moonpa_market_intel','moonpa_ai_tactics','moonpa_prebattle','moonpa_honors','moonpa_names','moonpa_portrait_v2','moonpa_portraits','moonpa_missions','moonpa_long_missions','moonpa_elite','moonpa_elite_play','moonpa_sagas','moonpa_tracking','moonpa_savegame','pages_bridge'];
+    'moonpa_growth','moonpa_annual_training','moonpa_growth_dashboard','moonpa_training_focus','moonpa_training_planner','moonpa_market','moonpa_incoming','moonpa_player_ledger','moonpa_tournament','moonpa_market_intel','moonpa_ai_tactics','moonpa_prebattle','moonpa_honors','moonpa_names','moonpa_portrait_v2','moonpa_portraits','moonpa_missions','moonpa_long_missions','moonpa_elite','moonpa_elite_play','moonpa_sagas','moonpa_tracking','moonpa_savegame','pages_bridge'];
   await Promise.all(files.map(async file => {
     const url = new URL(`./engine/${file}.py`, import.meta.url);
     if (revision) url.searchParams.set("v", revision);
@@ -26,7 +26,7 @@ handle`);
 
 // Snapshot AFTER successful mutations, including mid-battle rounds.
 const SAVE_AFTER = new Set([
-  'advance_phase','draft_pick','upgrade','group_finish','group_auto','capture_resolve','equip','train_skill','transfer_accept',
+  'advance_phase','annual_training_choose','annual_training_ack','draft_pick','upgrade','group_finish','group_auto','capture_resolve','equip','train_skill','transfer_accept',
   'contract_decision','recruit','month','week','start','round','dismiss_battle','new_game','import_save',
   'elite_inspect','elite_decide','elite_finish','found_sect','treasury_policy','prebattle_save',
   'growth_focus_set','growth_focus_batch','growth_focus_auto','group_assign','prebattle_arena_save',

@@ -61,7 +61,7 @@ ATTRS = {
         'elite_completed','facilities','player_treasury_policy','notables','notable_progress',
         'prebattle_plans','honor_titles','honor_history','honor_fighters',
         'honor_tracking','honor_baselines','honor_known_names',
-        'honor_sect_collections','growth_history','growth_first','training_focus','player_journal','season_tournament'
+        'honor_sect_collections','growth_history','growth_first','training_focus','player_journal','season_tournament','annual_training'
     }
 }
 for _name, _cls in CLASSES.items():
@@ -308,6 +308,9 @@ def _validate(game):
         raise SaveError('문파 게임 세이브 파일이 아닙니다.')
     w=game.world
     from moonpa_incoming import valid_state
+    import moonpa_annual_training as annual_training
+    if not annual_training.valid(getattr(w,'annual_training',None),game.season):
+        raise SaveError('연간 단체훈련 기록이 올바르지 않습니다.')
     receipts=game.transfer_receipts
     if type(receipts) is not list or len(receipts)>80 or any(
             type(row) is not dict or set(row)!={'kind','status','name','role','cash','wage','contract_end','season','week'}

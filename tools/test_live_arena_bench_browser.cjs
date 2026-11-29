@@ -20,6 +20,7 @@ const fs=require('fs');
    else await page.locator('#market-start-season').waitFor({timeout:180000});
   }
   await page.locator('#market-start-season').click();
+  await page.locator('[data-annual-defer]').click();
   await page.locator('[data-tab="week"]').waitFor({timeout:180000});
   await page.locator('[data-tab="week"]').click();
   const target=await page.locator('#target-zone option').evaluateAll(options=>options.map(o=>o.value).find(v=>v!==''));
