@@ -25,7 +25,7 @@ import moonpa_elite_play as playable_elite
 import moonpa_sagas as saga_content
 from combat import Battle, SKILLS, ROLE_SKILLS, SECRET_SKILLS, Unit, combat_qi_capacity
 from moonpa_sites import site_details
-from moonpa_month import MONTH_ENDS, month_number, summarize
+from moonpa_month import MONTH_ENDS, month_number, summarize, metric_snapshot, metric_changes
 from combat_environment import season_trend, zone_terrain, defending_style, combat_context, STYLES
 import moonpa_ai_tactics as ai_tactics
 import moonpa_notables as notables
@@ -953,6 +953,8 @@ class Campaign:
         report['briefing'].update(tier=self.guild.tier, rank=self.league_rank(),
                                   territories=sum(z.owner==self.guild.gid for z in self.world.zones),
                                   next=self.next_week_briefing(report['season']))
+        if report.get('metrics_before') is not None:
+            report['metric_changes']=metric_changes(report['metrics_before'],metric_snapshot(self.guild))
 
     def facility_view(self):
         levels = self.world.facilities.get(self.guild.gid, {})
@@ -1556,9 +1558,10 @@ class Campaign:
         auto_errands=False
         assignment=dict(assignment,mission_orders=[])
         by_id={}
+        metrics_before=metric_snapshot(self.guild)
         self.submit_week(season,week,assignment,auto_errands=auto_errands,manual_defense=True)
         self.month_run=dict(season=season,start_week=week,month=month,
-                            end_week=MONTH_ENDS[month-1],reports=[],
+                            end_week=MONTH_ENDS[month-1],reports=[],metrics_before=metrics_before,
                             defense=(assignment.get('defense') or {}).get('members',[]),
                             rest=assignment.get('rest',[]),training=assignment.get('training',[]),
                             orders=None if auto_errands else [dict(order,category=by_id[order['id']]['category'],
@@ -1623,6 +1626,9 @@ class Campaign:
             if ended or self.world.player_bankrupted:
                 last_week=run['end_week'] if ended else report['week']
                 self.week_report=summarize(run['reports'],run['month'],last_week)
+                if run.get('metrics_before') is not None:
+                    self.week_report['metrics_before']=run['metrics_before']
+                    self.week_report['metric_changes']=metric_changes(run['metrics_before'],metric_snapshot(self.guild))
                 self.month_run=None
                 return
             self.protect_month_defenses()
