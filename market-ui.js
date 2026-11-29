@@ -50,7 +50,8 @@ function marketRarityCounts(rows){
 }
 const marketUI=(()=>{
   let market=null,selectedCompareIds=[],baselineMemberId=null,compareResult=null;
-  let lastArrivalIds=[],unread=[];
+  let lastArrivalIds=[],unread=[],purpose='all',page=0;
+  const pageSize=24;
   let scope='',seen=new Set();
   const filters={rarity:'all',role:'all',minCA:'',maxCA:'',minPA:'',maxPA:'',minGap:'',
     eligibleOnly:false,sort:'pa',ascending:false,
@@ -91,7 +92,7 @@ const marketUI=(()=>{
   function clearFilters(){
     filters.rarity='all';filters.role='all';filters.minCA=filters.maxCA='';
     filters.minPA=filters.maxPA=filters.minGap='';
-    filters.eligibleOnly=false;filters.sort='pa';filters.ascending=false;
+    filters.eligibleOnly=false;filters.sort='pa';filters.ascending=false;purpose='all';page=0;
     for(const stat of MARKET_STATS)filters.ranges[stat]={min:'',max:''};
     render();
   }
@@ -132,7 +133,7 @@ const marketUI=(()=>{
     </div>`;
   }
   function show(data){
-    market=data;
+    market=data;page=0;
     selectedCompareIds=selectedCompareIds.filter(id=>market.candidates.some(x=>x.id===id));
     if(baselineMemberId&&!market.team.members.some(x=>x.id===baselineMemberId))
       baselineMemberId=null;
@@ -142,24 +143,21 @@ const marketUI=(()=>{
   }
   function render(){
     if(currentTab!=='free'||!market)return;
-    const count=market.candidates.length;
     const arrivals=market.candidates.filter(f=>lastArrivalIds.includes(f.id));
-    const featured=candidateRecommendations(market.candidates,market.team.members.length===8?market.team.role_needs:{});
-    const recommended=[...featured].map(id=>market.candidates.find(f=>f.id===id));
+
 
     panel().innerHTML=`<section class="wood market-page">
-      <div class="office-title"><div><small>자유 낭인 · 계약 시장</small><h2>낭인 시장</h2></div>
-        <small>총 매물 ${count}명 · 출전 문파원 ${market.roster_count}/${market.normal_roster_limit}명
-          (최대 ${market.roster_limit}명)</small></div>
+      ${transferCenter.summary(state)}
+      <h3>낭인 시장</h3>
       ${arrivals.length?`<div class="market-arrival-banner">
         <strong>[네임드 출현!] 새로운 무인 ${arrivals.length}명</strong>
         <span>${arrivals.map(f=>esc(f.name)+' ('+rarity(f)+')').join(' · ')}</span>
         <small>현재 시장에서 확인 완료 · 다시 알림은 뜨지 않습니다.</small>
       </div>`:''}
       <p class="muted-copy">${esc(market.refresh_note)}</p>
-      ${recommended.length?`<section class="market-top-candidates"><h3>주력 보강 후보</h3><ul>
-        ${recommended.map(f=>`<li>${roleIcon(f.role_id)}<strong>${esc(f.name)}</strong> · ${esc(f.role)} · CA ${f.ca} / 관측 PA ${f.pa}</li>`).join('')}</ul></section>`:''}
-      ${filterInputs()}
+      ${state.phase==='fa'?'<div class="controls"><button type="button" class="primary" id="market-start-season">드래프트 마무리 · 시즌 시작</button></div>':''}
+      ${transferCenter.purposeBar(purpose)}
+      <details class="transfer-filters"><summary>세부 필터와 정렬</summary>${filterInputs()}</details>
       <section class="market-tactical-gap">
         <div class="office-title"><h3>현재 주력 8인 전술 진단</h3><small>${esc(market.team.source)}</small></div>
         ${market.team.members.length?`<p>전열 ${market.team.members.filter(x=>x.row==='front').length}명 ·
@@ -170,13 +168,11 @@ const marketUI=(()=>{
       </section>
       <div class="market-results-heading"><h3>검색 결과 <span id="market-result-count"></span></h3>
         <small>비교 최대 3명 · 선별 후 실제 영입 판단</small></div>
-      <div class="table-scroll"><table class="market-results">
-        <thead><tr><th>후보</th><th>역할·전술</th><th>현재 CA</th><th>관측 PA</th><th>성장 여지</th>
-          <th>세부 능력</th><th>계약금</th><th>주급</th><th>비교 / 영입</th></tr></thead>
-        <tbody id="market-results-body"></tbody>
-      </table></div>
       <div id="market-compare-panel"></div>
-      ${state.phase==='fa'?'<div class="controls"><button type="button" class="primary" id="market-start-season">드래프트 마무리 · 시즌 시작</button></div>':''}
+      <div class="transfer-cards" id="market-results-body"></div>
+      <div class="controls"><button id="market-prev" type="button">이전</button>
+        <span id="market-page-count"></span><button id="market-next" type="button">다음</button></div>
+      ${transferCenter.receipts(state)}
     </section>`;
     bind();
     updateResults();
@@ -195,47 +191,46 @@ const marketUI=(()=>{
       data-market-role="${key}" aria-pressed="${filters.role===key}">${label}
       <span class="market-count">${key==='all'?scoped.length:scoped.filter(x=>x.role_id===Number(key)).length}</span></button>`).join('');
     root.querySelectorAll('[data-market-rarity]').forEach(btn=>btn.onclick=()=>{
-      filters.rarity=btn.dataset.marketRarity;updateResults();
+      filters.rarity=btn.dataset.marketRarity;page=0;updateResults();
     });
     root.querySelectorAll('[data-market-role]').forEach(btn=>btn.onclick=()=>{
-      filters.role=btn.dataset.marketRole;updateResults();
+      filters.role=btn.dataset.marketRole;page=0;updateResults();
     });
   }
   function updateResults(){
     const root=panel();
     if(!root||!root.querySelector('#market-results-body'))return;
     updateFilterChips();
-    const rows=marketFilterCandidates(market.candidates,filters,market.team.role_needs);
     const full=market.team.members.length===8;
-    const needs=full?market.team.role_needs:{};
-    const badgeContext={counts:full?market.team.role_counts:{},needs,team:market.team.members,
-      featured:candidateRecommendations(market.candidates,needs),cash:market.cash};
-
+    const needs=full?market.team.role_needs:{}, counts=full?market.team.role_counts:{};
+    const filtered=marketFilterCandidates(market.candidates,filters,needs);
+    const rows=transferCenter.purposeRows(filtered,purpose,needs);
+    const featured=purpose==='all'?candidateRecommendations(rows,needs):new Set(rows.filter(f=>f.eligible).slice(0,3).map(f=>f.id));
+    const badgeContext={counts,needs,team:market.team.members,featured,cash:market.cash};
+    const pages=Math.max(1,Math.ceil(rows.length/pageSize));
+    page=Math.min(page,pages-1);
     root.querySelector('#market-result-count').textContent=rows.length+' / '+market.candidates.length+'명';
-    root.querySelector('#market-results-body').innerHTML=rows.length?rows.map(f=>`<tr data-market-id="${f.id}"
-      class="${f.rarity==='legend'?'market-legend':f.rarity==='named'?'market-named':''}">
-      <th scope="row"><div class="market-hero-name"><div class="member-face">${portrait(f)}</div><span><strong>${esc(f.name)}</strong>
-        ${heroTag(f)}${candidateBadges(f,badgeContext)}<small>${f.level}레벨 · ${f.age}세</small></span></div></th>
-      <td><strong>${roleIcon(f.role_id)}${role(f)}형</strong><small>${f.tags.map(esc).join(' · ')}</small></td>
-      <td class="market-numeric"><strong>${format(f.ca)}</strong></td>
-      <td class="market-numeric"><strong>${format(f.pa)}</strong><small>추정치</small></td>
-      <td class="market-numeric">${offset(f.growth_gap)}</td>
-      <td><details><summary>8종 보기</summary><div class="market-mini-attrs">
+    root.querySelector('#market-page-count').textContent=(page+1)+' / '+pages;
+    root.querySelector('#market-prev').disabled=page===0;
+    root.querySelector('#market-next').disabled=page>=pages-1;
+    root.querySelector('#market-results-body').innerHTML=rows.length?rows.slice(page*pageSize,(page+1)*pageSize).map(f=>
+      `<article data-market-id="${f.id}" class="transfer-card ${featured.has(f.id)?'transfer-featured':''}">
+        <header><span class="member-face">${portrait(f)}</span><div><strong>${esc(f.name)}</strong>
+        <small>${roleIcon(f.role_id)}${esc(f.role)} · ${f.age}세</small></div></header>
+        ${candidateBadges(f,badgeContext)}
+        <p class="transfer-numbers">CA <b>${format(f.ca)}</b> · 관측 PA <b>${format(f.pa)}</b> · 성장 <b>${offset(f.growth_gap)}</b></p>
+        <p class="transfer-prices"><span>계약금 <b>${money(f.fee)}</b></span> <span>주급 <b>${money(f.wage)}</b></span></p>
+        <p>${esc(transferCenter.reason(f,purpose,counts,needs))}</p>
+        <small class="${f.eligible?'transfer-available':'muted-copy'}">${f.eligible?'영입 가능':esc(decisions[f.reason]||'영입 불가')}</small>
+        <details><summary>상세 능력치와 조건</summary><div class="market-mini-attrs">
         ${MARKET_STATS.map(key=>`<span>${MARKET_STAT_NAMES[key]} <b>${format(f.attrs[key])}</b></span>`).join('')}</div>
-        <p><small>무공: ${f.equipped.map(x=>esc(x.name)).join(' · ')||'미장착'}</small></p>
-        <p><small>대장: ${esc(f.captain_ability.label)}</small></p>
-        <p><small>부대장: ${esc(f.deputy_ability.label)}</small></p>
-      </details></td>
-      <td>${money(f.fee)}</td><td>${money(f.wage)}</td>
-      <td><div class="market-actions">
-        <label><input type="checkbox" data-market-compare="${f.id}"
+        <p>계약 1~5시즌 · 필요 보유 은자 ${money(f.minimum_cash)}</p>
+        <p>무공 ${f.equipped.map(x=>esc(x.name)).join(' · ')||'미장착'}</p>
+        <p>대장 ${esc(f.captain_ability.label)} · 부대장 ${esc(f.deputy_ability.label)}</p></details>
+        <div class="market-actions"><label><input type="checkbox" data-market-compare="${f.id}"
           ${selectedCompareIds.includes(f.id)?'checked':''}>비교 담기</label>
-        ${f.eligible?`<div class="inline-controls"><select class="years" aria-label="${esc(f.name)} 계약기간">
-            ${market.terms_years.map(y=>`<option value="${y}">${y}시즌</option>`).join('')}</select>
-          <button type="button" class="market-hire">영입</button></div>`:
-          `<small>${esc(decisions[f.reason]||'영입 불가')}</small>`}</div></td>
-    </tr>`).join(''):
-    `<tr><td colspan="9" class="market-empty">${uiStateMessage('empty','설정한 조건에 맞는 낭인이 없습니다.','조건을 완화하거나 초기화해 보세요.')}</td></tr>`;
+          <button type="button" class="primary market-hire" ${f.eligible?'':'disabled'}>영입 조건 보기</button></div>
+      </article>`).join(''):uiStateMessage('empty','설정한 조건에 맞는 낭인이 없습니다.','영입 목적이나 세부 필터를 바꿔 보세요.');
     root.querySelectorAll('[data-market-compare]').forEach(input=>input.onchange=e=>{
       const id=Number(e.target.dataset.marketCompare);
       if(e.target.checked){
@@ -247,21 +242,27 @@ const marketUI=(()=>{
     root.querySelectorAll('.market-hire').forEach(button=>button.onclick=()=>{
       const row=button.closest('[data-market-id]');
       const candidate=market.candidates.find(f=>f.id===Number(row.dataset.marketId));
-      const years=Number(row.querySelector('select.years').value);
-      if(!confirm(candidate.name+' · '+years+'시즌 계약\n계약금 '+money(candidate.fee)+' · 주급 '+money(candidate.wage)))return;
-      runMarket('recruit',{season:market.season,week:market.week,id:candidate.id,years},result=>{
-        state=result.state;
-        selectedCompareIds=selectedCompareIds.filter(id=>id!==candidate.id);
-        queueMicrotask(()=>management(result.recruitment.status==='signed'?
-          candidate.name+' 영입 완료':decisions[result.recruitment.status]));
+      transferCenter.confirmDeal({title:candidate.name+' · 낭인 계약',
+        detail:'계약금 '+money(candidate.fee)+' · 주급 '+money(candidate.wage),
+        delta:transferCenter.impact(state,{incoming:[candidate],cash:-candidate.fee}),
+        years:market.terms_years,label:'영입 확정'},years=>{
+        runMarket('recruit',{season:market.season,week:market.week,id:candidate.id,years},result=>{
+          state=result.state;
+          selectedCompareIds=selectedCompareIds.filter(id=>id!==candidate.id);
+          const done=result.recruitment;
+          queueMicrotask(()=>management(done.status==='signed'?
+            done.name+' 영입 완료 · 계약금 '+signedMoney(-done.fee)+' · 주급 '+signedMoney(done.wage)+' · '+done.years+'시즌':
+            (decisions[done.status]??'영입 실패')+' · 현금 이동 없음'));
+        });
       });
     });
+    bindPortraits();
   }
   function renderCompare(){
     const root=panel()?.querySelector('#market-compare-panel');
     if(!root)return;
     if(!selectedCompareIds.length){
-      root.innerHTML=uiStateMessage('empty','비교할 후보를 선택하세요.','위 표에서 낭인을 1~3명 선택하면 현재 8인 출전진과 비교합니다.');
+      root.innerHTML=uiStateMessage('empty','비교할 후보를 선택하세요.','후보 카드에서 낭인을 1~3명 선택하면 현재 8인 출전진과 비교합니다.');
       return;
     }
     const available=selectedCompareIds.map(id=>market.candidates.find(x=>x.id===id)).filter(Boolean);
@@ -315,13 +316,21 @@ const marketUI=(()=>{
   }
   function bind(){
     const root=panel();
+    transferCenter.bind(root);
+    root.querySelectorAll('[data-market-purpose]').forEach(button=>button.onclick=()=>{
+      purpose=button.dataset.marketPurpose;page=0;render();
+      panel().querySelector('[data-market-purpose="'+purpose+'"]')?.focus({preventScroll:true});
+    });
+    root.querySelector('#market-prev').onclick=()=>{page--;updateResults();};
+    root.querySelector('#market-next').onclick=()=>{page++;updateResults();};
     root.querySelectorAll('[data-market-min]').forEach(input=>input.oninput=e=>{
-      filters[e.target.dataset.marketMin]=e.target.value;updateResults();
+      filters[e.target.dataset.marketMin]=e.target.value;page=0;updateResults();
     });
     root.querySelectorAll('[data-market-stat]').forEach(input=>input.oninput=e=>{
-      filters.ranges[e.target.dataset.marketStat][e.target.dataset.marketBound]=e.target.value;updateResults();
+      filters.ranges[e.target.dataset.marketStat][e.target.dataset.marketBound]=e.target.value;page=0;updateResults();
     });
-    root.querySelector('#market-sort').onchange=e=>{filters.sort=e.target.value;updateResults()};
+    root.querySelector('#market-sort').onchange=e=>{filters.sort=e.target.value;purpose='all';page=0;
+      root.querySelectorAll('[data-market-purpose]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.marketPurpose===purpose)));updateResults()};
     root.querySelector('#market-sort-dir').onclick=()=>{
       filters.ascending=!filters.ascending;
       root.querySelector('#market-sort-dir').textContent=filters.ascending?'오름차순':'내림차순';

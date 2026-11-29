@@ -14,10 +14,11 @@ test('negotiation UI loads, uses actual engine turn actions and protects signing
    assert.match(ui,new RegExp(name));
  }
  assert.match(ui,/조건 제안하기/);
- assert.match(ui,/역제안 수락 · 거래 확정/);
- assert.match(ui,/다시 제안하기/);
+ assert.match(ui,/조건 수락/);
+ assert.match(ui,/transferCenter\.confirmDeal/);
+ assert.match(ui,/조건 수정/);
  assert.match(ui,/협상 종료/);
- assert.match(ui,/요구 조건 입력/);
+ assert.match(ui,/요구 조건 없음/);
  assert.match(ui,/memberText/);
  assert.match(ui,/data\.history/);
  assert.match(ui,/Number\.isSafeInteger/);

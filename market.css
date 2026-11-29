@@ -61,3 +61,35 @@
 .market-delta-row strong.neutral{color:#d0c0a6}
 .market-warning{color:#e8be79}
 @media(max-width:650px){.market-number-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.market-order-toolbar{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.market-order-toolbar>*{min-width:0}.market-soft-alert button{margin:0}.market-comparison-grid{grid-template-columns:1fr}}
+
+.transfer-overview { background: #253029; color: #f2ead9; border: 1px solid #59695e; border-radius: .7rem; padding: 1rem; margin-bottom: 1rem; }
+.transfer-kpis { display: grid; grid-template-columns: repeat(auto-fit,minmax(8rem,1fr)); gap: .55rem; margin: .65rem 0; }
+.transfer-kpis div { padding: .5rem .65rem; border-radius: .4rem; background: #18221b; }
+.transfer-kpis dt { color: #c0c8ba; font-size: .8rem; }
+.transfer-kpis dd { font-weight: 700; font-size: 1rem; }
+.transfer-open-deals,.transfer-prices,.transfer-open-deals + ul { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; }
+.transfer-open-deals + ul { list-style: none; padding: 0; }
+.transfer-expiring { color: #f2bc77; }
+.transfer-ongoing { color: #c7b6ef; }
+.transfer-available { color: #a9d6ba; }
+.transfer-purpose,.transfer-filters { margin: .75rem 0; }
+.market-purpose { margin: .85rem 0; }
+.transfer-filters summary,.transfer-card summary,.transfer-receipts summary { color: #e6c995; cursor: pointer; }
+.transfer-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,245px),1fr)); gap: .65rem; }
+.transfer-card { display: flex; flex-direction: column; gap: .45rem; padding: .75rem; border: 1px solid #5b5040; border-left: 3px solid #5b5040;
+  border-radius: .45rem; background: #242822; color: #f2eadd; min-width: 0; }
+.transfer-card.transfer-featured { border-left-color: #e9c578; }
+.transfer-card header { display: flex; justify-content: flex-start; gap: .65rem; padding: 0; margin: 0; border: 0; }
+.transfer-card header small,.transfer-receipts small { display: block; color: #c9c3b8; }
+.transfer-card p { margin: 0; }
+.transfer-card details p { margin: .4rem 0; }
+.transfer-numbers,.transfer-kpis dd,.transfer-prices { font-variant-numeric: tabular-nums; }
+.transfer-prices span:first-child b { color: #ecd090; }
+.transfer-prices span:last-child b { color: #a3d4c6; }
+.transfer-card .market-actions { margin-top: auto; }
+.transfer-impact { padding: .75rem; background: #23342a; border-radius: .35rem; margin: .6rem 0; }
+.transfer-impact dl { grid-template-columns: minmax(0,1fr) auto; font-variant-numeric: tabular-nums; }
+.transfer-confirm { max-width: min(520px, calc(100vw - 2rem)); }
+.transfer-receipts { margin-top: 1rem; padding: .65rem; border: 1px solid #5b5040; border-radius: .4rem; }
+.transfer-receipts ul { max-height: 16rem; overflow: auto; padding-inline-start: 1.15rem; }
+.transfer-receipts li { margin: .4rem 0; }

@@ -41,7 +41,7 @@ ATTRS = {
     'Campaign': {'seed','world','guild','interactive','phase','draft_pool',
                  'draft_order','draft_cursor','draft_round','draft_picks',
                  'season','week','battle','zone','result','practice',
-                 'pending_week','week_report','recruitment_attempts','elite_play','group_play','month_run','transfer_talks','contract_talks','incoming_market'},
+                 'pending_week','week_report','recruitment_attempts','elite_play','group_play','month_run','transfer_talks','contract_talks','incoming_market','transfer_receipts'},
     'NameRegistry': {'rng','used_people','used_sects'},
     'Battle': {'units','seed','round','winner','events','frames','orders','context'},
     'Ledger': {'world','capture','entries','stats','categories','by_season',
@@ -232,7 +232,7 @@ class Decoder:
                     raise SaveError('게임 데이터 버전이 현재 규칙과 다릅니다.')
             elif node['class'] == 'Campaign':
                 # v3 saves written before playable elite missions lack this field.
-                required=ATTRS['Campaign']-{'elite_play','group_play','month_run','transfer_talks','contract_talks','incoming_market'}
+                required=ATTRS['Campaign']-{'elite_play','group_play','month_run','transfer_talks','contract_talks','incoming_market','transfer_receipts'}
                 if not required<=set(attributes):
                     raise SaveError('게임 상태에 필수 정보가 빠져 있습니다.')
             elif node['class'] in ('NameRegistry','Battle','Ledger'):
@@ -258,6 +258,8 @@ class Decoder:
                 object.__setattr__(instance,'transfer_talks',{})
             if node['class']=='Campaign' and 'contract_talks' not in attributes:
                 object.__setattr__(instance,'contract_talks',{})
+            if node['class']=='Campaign' and 'transfer_receipts' not in attributes:
+                object.__setattr__(instance,'transfer_receipts',[])
             if node['class']=='Campaign' and 'incoming_market' not in attributes:
                 from moonpa_incoming import fresh
                 object.__setattr__(instance,'incoming_market',fresh())
@@ -306,6 +308,17 @@ def _validate(game):
         raise SaveError('문파 게임 세이브 파일이 아닙니다.')
     w=game.world
     from moonpa_incoming import valid_state
+    receipts=game.transfer_receipts
+    if type(receipts) is not list or len(receipts)>80 or any(
+            type(row) is not dict or set(row)!={'kind','status','name','role','cash','wage','contract_end','season','week'}
+            or row['kind'] not in ('fa','transfer','sale')
+            or row['status'] not in ('signed','expired','closed','refused')
+            or any(type(row[key]) is not str or len(row[key])>32 for key in ('name','role'))
+            or any(type(row[key]) is not int for key in ('cash','wage','season','week'))
+            or not 1<=row['season']<=game.season or not 1<=row['week']<=52
+            or (row['contract_end'] is not None and type(row['contract_end']) is not int)
+            for row in receipts):
+        raise SaveError('이적 거래 기록이 올바르지 않습니다.')
     if not valid_state(game.incoming_market):
         raise SaveError('받은 이적 제안 기록이 올바르지 않습니다.')
     if type(game.seed) is not int or game.seed!=w.seed or not 1<=game.season<=10000:

@@ -30,4 +30,4 @@
 .trade-request span{font-size:13px}
 .trade-reply-actions{display:flex;flex-wrap:wrap;gap:8px}
 .trade-reply-actions button{font-size:13px;min-height:36px}
-@media(max-width:540px){.trade-chat-me{margin-left:3%}.trade-chat-rival{margin-right:3%}.trade-reply-actions{display:grid}.trade-member-row small{font-size:10px}}
+@media(max-width:540px){.trade-chat-me{margin-left:3%}.trade-chat-rival{margin-right:3%}.trade-reply-actions{display:grid}.trade-member-row small{font-size:10px}}.trade-dialog #talk-editor[hidden],.trade-dialog #talk-start[hidden] { display: none; }

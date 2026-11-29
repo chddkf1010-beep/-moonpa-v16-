@@ -9,6 +9,7 @@ import moonpa_economy_v15_1 as economy
 import moonpa_honors as honors
 import moonpa_market as market
 import moonpa_market_intel as market_intel
+from moonpa_prebattle import stats as fighter_stats
 import moonpa_growth_dashboard as growth_dashboard
 import moonpa_training_focus as training_focus
 from moonpa_names import preference_multiplier
@@ -184,6 +185,7 @@ class Campaign:
         self.recruitment_attempts = {}
         self.contract_talks = {}
         self.incoming_market = incoming.fresh()
+        self.transfer_receipts = []
         self.transfer_talks = {}  # Persisted per-target bargaining sessions (no money moves until signature).
         if interactive:
             growth_dashboard.record_founding(self)
@@ -206,6 +208,7 @@ class Campaign:
                     errands=dict(rate=0, limit=0),
                     missions_enabled=False,
                     incoming=incoming.overview(self),
+                    transfer_center=self.transfer_center(),
                     player_journal=player_ledger.view(self.world,self.guild,self.season,self.week),
                     tournament=tournament.overview(self),
                     seed=self.seed, guild=self.guild.gid,
@@ -1097,6 +1100,37 @@ class Campaign:
     def market_compare(self,ids,replace_id=None):
         return market_intel.compare(self,ids,replace_id)
 
+    def record_transfer(self, kind, status, fighter, *, cash=0, wage=0, contract_end=None):
+        self.transfer_receipts.append(dict(kind=kind, status=status, name=fighter.name,
+            role=ROLES[fighter.role],cash=cash,wage=wage,contract_end=contract_end,
+            season=self.season,week=self.week))
+        del self.transfer_receipts[:-80]
+
+    def transfer_center(self):
+        now = (self.season,self.week)
+        live = []
+        expired = []
+        active = ('accepted','counter')
+        for (seller,fighter),talk in self.transfer_talks.items():
+            if talk['status'] not in active:
+                continue
+            guild = self.world.guilds.get(seller)
+            member = next((f for f in guild.fighters if f.fid==fighter),None) if guild else None
+            if member is None:
+                continue
+            date=(talk['season'],talk['week'])
+            if date==now:
+                live.append(dict(id=fighter,seller=seller,name=member.name,turn=talk['turn'],
+                                 max_turns=talk['max_turns'],status=talk['status']))
+            else:
+                expired.append(dict(kind='transfer',status='expired',name=member.name,
+                    role=ROLES[member.role],cash=0,wage=0,contract_end=None,season=date[0],week=date[1]))
+        team=market_intel.team_snapshot(self)
+        receipts=sorted([*reversed(self.transfer_receipts),*expired],key=lambda row:(row['season'],row['week']),reverse=True)
+        return dict(live=live,receipts=receipts[:80],roster_limit=economy.MAX_TEMP_ROSTER,
+                    role_counts=team['role_counts'],role_needs=team['role_needs'],lineup_size=len(team['members']),
+                    lineup=[dict(id=f['id'],role_id=f['role_id'],ca=f['ca']) for f in team['members']])
+
     def free_agent_quote(self, fighter):
         terms = self.world.free_agent_terms(self.guild, fighter)
         reason = terms.pop('reason')
@@ -1128,9 +1162,11 @@ class Campaign:
         self.world.globalweek = self.clock
         if not self.world.new_contract(self.guild, fighter, self.season, weekly=True, years=years):
             self.recruitment_attempts[fighter_id] = self.clock
+            self.record_transfer('fa','refused',fighter)
             return dict(status='declined_this_week', id=fighter_id)
         self.world.money.reconcile()
         growth_dashboard.record_join(self.world,fighter,self.season,self.week,self.guild.gid,'자유 낭인 영입')
+        self.record_transfer('fa','signed',fighter,cash=-quote['fee'],wage=fighter.wage,contract_end=fighter.contract_end)
         return dict(status='signed', id=fighter_id, name=fighter.name, fee=quote['fee'],
                     wage=fighter.wage, years=years, contract_end=fighter.contract_end,
                     cash=self.guild.cash)
@@ -1337,6 +1373,7 @@ class Campaign:
             dict(id=f.fid, name=f.name, role=ROLES[f.role], age=f.age, level=f.lv,
                  ca=round(f.ca,1), pa=round(f.pa,1), role_id=f.role,
                  notable=notables.describe(self.world,f),portrait=portrait_asset(f),
+                 attrs=fighter_stats(f),
                  wage=f.wage, contract_end=f.contract_end, seller=g.gid,
                  estimate=(market.requirement(self.world,g,f,self.season)
                            or market.estimate(self.world,f,self.guild,self.season)),
@@ -1400,6 +1437,8 @@ class Campaign:
             raise ValueError('현금 금액과 교환 인원 3명 이내를 확인하세요.')
         talk=getattr(self,'transfer_talks',{}).get(key)
         if talk and (talk['season'],talk['week'])!=(season,week):
+            if talk['status'] in ('accepted','counter'):
+                self.record_transfer('transfer','expired',target)
             talk=None
         if talk and talk['status'] in ('signed','refused','closed'):
             return dict(talk)
@@ -1425,6 +1464,8 @@ class Campaign:
                     demands=reply.get('demands',[]),
                     reason=reply.get('reason'),seller_profile=reply.get('seller_profile'))
         self.transfer_talks[key]=dict(result)
+        if status=='refused':
+            self.record_transfer('transfer','refused',target)
         return result
 
     def transfer_bargain_accept(self, season, week, seller_id, fighter_id, revision):
@@ -1435,27 +1476,33 @@ class Campaign:
                 or talk['status'] not in ('accepted','counter') or not talk.get('terms')):
             return dict(status='stale',message='협상 조건이 변경되었습니다. 다시 확인하세요.')
         terms=talk['terms']
+        wages_before=self.guild.wage_total()
         result=self.transfer(season,week,seller_id,fighter_id,
                              terms['fee'],terms['exchange'],commit=True)
         if result['status']=='signed':
             talk['status']='signed'
             talk['message']='양 문파가 계약을 체결했습니다.'
             talk['terms']=None
+            self.record_transfer('transfer','signed',target,cash=-result['fee'],
+                                 wage=self.guild.wage_total()-wages_before,contract_end=target.contract_end)
         else:
             talk['status']='closed'
             talk['message']='이적 조건이 변경되어 협상이 성사되지 않았습니다.'
             talk['terms']=None
+            self.record_transfer('transfer','refused',target)
         return dict(status=talk['status'],message=talk['message'],transfer=result)
 
     def transfer_bargain_decline(self, season, week, seller_id, fighter_id, revision):
-        _,_,key=self._talk_context(season,week,seller_id,fighter_id)
+        _,target,key=self._talk_context(season,week,seller_id,fighter_id)
         talk=getattr(self,'transfer_talks',{}).get(key)
         if (not talk or type(revision) is not int or talk['revision']!=revision
-                or (talk['season'],talk['week'])!=(season,week)):
+                or (talk['season'],talk['week'])!=(season,week)
+                or talk['status'] not in ('accepted','counter')):
             return dict(status='stale',message='협상 정보를 다시 불러오세요.')
         talk['status']='closed'
         talk['message']='상대의 조건을 거절하고 협상을 종료했습니다.'
         talk['terms']=None
+        self.record_transfer('transfer','closed',target)
         return dict(talk)
 
     def transfer(self, season, week, seller_id, fighter_id, fee, exchange, commit=False):

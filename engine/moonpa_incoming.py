@@ -155,8 +155,11 @@ def respond(c,season,week,bid,revision,choice,fee=None,exchange=None):
     guard(c,season,week)
     r=c.incoming_market['offers'].get(bid) if integer(bid,1) else None
     if r is None or not integer(revision,1,4) or revision!=r['revision'] or not active(c,r):raise ValueError('제안이 만료되었거나 조건이 변경되었습니다.')
-    if choice=='reject':r['status']='rejected';return
     buyer=c.world.guilds[r['buyer']];target=find(c.guild,r['fighter'])
+    if choice=='reject':
+        r['status']='rejected'
+        c.record_transfer('sale','closed',target)
+        return
     if choice=='accept':fee,exchange=r['fee'],r['exchange']
     elif choice=='counter':
         if r['attempts']>=3:raise ValueError('역제안은 최대 3회입니다.')
@@ -172,12 +175,16 @@ def respond(c,season,week,bid,revision,choice,fee=None,exchange=None):
         elif room>=0 and room+credit(c,target,swap)>=20 and seller_ok(c,target,swap,room):r.update(fee=room,exchange=list(exchange),reply='counter')
         else:
             r['reply']='refused'
-            if r['attempts']>=3:r['status']='rejected'
+            if r['attempts']>=3:
+                r['status']='rejected'
+                c.record_transfer('sale','refused',target)
         return
     if fee>room or fee+credit(c,target,swap)<20 or not seller_ok(c,target,swap,fee):raise ValueError('현재 양측 자금·정원·계약 조건을 확인하세요.')
     w=c.world
     w.season_active,w.week_active,w.globalweek=c.season,c.week,c.clock
+    wage_delta=sum(f.wage for f in swap)-target.wage
     if not w.trade(c.guild,buyer,target,fee,swap,c.season):raise ValueError('이적 처리 실패')
+    c.record_transfer('sale','signed',target,cash=fee,wage=wage_delta,contract_end=target.contract_end)
     import moonpa_growth_dashboard as growth
     for f in swap:growth.record_join(w,f,c.season,c.week,c.guild.gid,'교환 영입')
     w.stats['market_deals']+=1
@@ -197,6 +204,8 @@ def overview(c):
         row['buyer_name']=buyer.name if buyer else '해산 문파'
         row['remaining']=max(0,r['expires']-c.clock)
         row['exchange_names']=[(find(buyer,i).name if buyer and find(buyer,i) else f'#{i}') for i in r['exchange']]
-        row['candidates']=[dict(id=f.fid,name=f.name,ca=round(observed_ability(f)),pa=round(observed_potential(f)),wage=f.wage) for f in buyer.fighters if available(c,buyer,f) and not core(buyer,f)] if buyer and row['status']=='open' else []
+        row['exchange_members']=[dict(id=f.fid,name=f.name,role_id=f.role,wage=f.wage)
+            for f in buyer.fighters if f.fid in r['exchange']] if buyer and row['status']=='open' else []
+        row['candidates']=[dict(id=f.fid,name=f.name,ca=round(observed_ability(f)),pa=round(observed_potential(f)),wage=f.wage,role_id=f.role) for f in buyer.fighters if available(c,buyer,f) and not core(buyer,f)] if buyer and row['status']=='open' else []
         rows.append(row)
     return dict(listings={str(i):p for i,p in data['listings'].items() if find(c.guild,i) is not None},offers=rows,blocked=c.market_closed() or c.phase!='ready')

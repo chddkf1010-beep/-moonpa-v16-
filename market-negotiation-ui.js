@@ -26,14 +26,35 @@ const transferTalkUI=(()=>{
       '<p>'+esc(fighter.role)+' · '+fighter.age+'세 · 현재 '+fighter.ca+
       ' / 잠재력 '+fighter.pa+' · 주급 '+money(fighter.wage)+'</p></div></div>'+
       '<p class="trade-note">상대 문파는 자기 전력과 재정에 따라 거절하거나 특정 문파원·현금을 역제안합니다. 최종 확인 전에는 인원이나 자금이 이동하지 않습니다.</p>'+
-      '<div class="trade-turn" id="talk-round" aria-live="polite">협상 상태 확인 중…</div>'+
+      '<section id="talk-start"><h3>예상 조건</h3><p>예상 이적료 '+money(fighter.estimate)+
+      ' · 현재 주급 '+money(fighter.wage)+' · 계약 '+fighter.contract_end+'시즌 말 만료</p>'+
+      '<button type="button" class="primary" id="talk-start-btn">협상 시작</button></section>'+
+      '<div class="trade-turn" id="talk-round"  aria-live="polite">협상 상태 확인 중…</div>'+
       '<div id="talk-history" class="trade-history" aria-label="협상 기록"></div>'+
-      '<div class="trade-editor">'+
+      '<div class="trade-editor" id="talk-editor" hidden>'+
+      '<div class="controls" aria-label="빠른 현금 제안"><button type="button" data-talk-preset=".9">낮은 현금</button>'+
+      '<button type="button" data-talk-preset="1">기준 제안</button><button type="button" data-talk-preset="1.1">상향 제안</button></div>'+
+      '<details id="talk-manual"><summary>직접 조정</summary>'+
       '<label class="field">제안할 현금 (냥)<input id="talk-fee" type="number" min="0" step="1" max="'+
       Math.max(0,Number(info.cash))+'" value="'+Math.min(Number(fighter.estimate)||0,Number(info.cash))+'"></label>'+
       '<details id="talk-members"><summary>내가 제안할 문파원 (최대 3명)</summary><div class="trade-exchange-list">'+rows+
-      '</div></details><div class="controls"><button type="button" class="primary" id="talk-propose">조건 제안하기</button></div>'+
+      '</div></details></details><p id="talk-offer-preview" class="muted-copy"></p>'+
+      '<div class="controls"><button type="button" class="primary" id="talk-propose">조건 제안하기</button></div>'+
       '</div><div id="talk-response" class="trade-response" aria-live="polite"></div>';
+    const editor=box.querySelector('#talk-editor');
+    const start=box.querySelector('#talk-start');
+    const manual=box.querySelector('#talk-manual');
+    let started=false;
+    let changed=false;
+    const startTalk=()=>{started=true;start.hidden=true;editor.hidden=false;};
+    box.querySelector('#talk-start-btn').onclick=startTalk;
+    box.addEventListener('close',()=>{
+      if(!changed||currentTab!=='scout')return;
+      const root=panel();
+      root.querySelector('.transfer-overview').outerHTML=transferCenter.summary(state);
+      root.querySelector('.transfer-receipts').outerHTML=transferCenter.receipts(state);
+      transferCenter.bind(root);
+    },{once:true});
     box.showModal();
     const feeInput=box.querySelector('#talk-fee');
     const checkboxes=[...box.querySelectorAll('[data-talk-exchange]')];
@@ -49,11 +70,24 @@ const transferTalkUI=(()=>{
       feeInput.value=String(terms.fee);
       checkboxes.forEach(item=>item.checked=(terms.exchange||[]).includes(Number(item.value)));
       box.querySelector('#talk-members').open=Boolean(terms.exchange?.length);
+      manual.open=true;
+      updateOffer();
       feeInput.focus();
     }
+    const updateOffer=()=>{box.querySelector('#talk-offer-preview').textContent='내 제안 · '+readable(terms());};
+    feeInput.oninput=updateOffer;
+    checkboxes.forEach(box=>box.onchange=updateOffer);
+    box.querySelectorAll('[data-talk-preset]').forEach(button=>button.onclick=()=>{
+      feeInput.value=String(Math.max(0,Math.min(Number(info.cash),Math.round(fighter.estimate*Number(button.dataset.talkPreset)))));
+      updateOffer();
+    });
+    updateOffer();
     function render(data){
+      if(data.center){state.transfer_center=data.center;changed=true;}
+      if(data.turn&&!started)startTalk();
       const ended=['refused','closed','signed'].includes(data.status),count=Number(data.turn||0);
       proposal.disabled=ended||count>=4;
+      if(ended)editor.hidden=true;
       // The shared async market helper re-enables buttons in finally.
       // Reassert a seller-closed / exhausted session after that cleanup.
       queueMicrotask(()=>{if(box.open)proposal.disabled=ended||count>=4;});
@@ -69,6 +103,8 @@ const transferTalkUI=(()=>{
       const paragraph=document.createElement('p');
       paragraph.textContent=data.message||'현금 또는 문파원을 선택해 제안하세요.';
       resultArea.append(heading,paragraph);
+      const last=data.history?.at(-1);
+      if(last)resultArea.append(Object.assign(document.createElement('p'),{textContent:'내 마지막 제안 · '+readable(last.offered)}));
       if(data.terms){
         const card=document.createElement('div');card.className='trade-request';
         const subtitle=document.createElement('small');subtitle.textContent='상대가 제시한 실제 거래 조건';
@@ -85,36 +121,40 @@ const transferTalkUI=(()=>{
       if(data.terms && ['counter','accepted'].includes(data.status)){
         const accept=document.createElement('button');
         accept.type='button';accept.className='primary';
-        accept.textContent=data.status==='counter'?'역제안 수락 · 거래 확정':'제안 수락 · 거래 확정';
+        accept.textContent='조건 수락';
         accept.addEventListener('click',()=>{
-          runMarket('transfer_bargain_accept',{...context,revision:data.revision},result=>{
-            if(result.talk?.status==='signed'){
-              state=result.state;box.close();
-              queueMicrotask(()=>management(fighter.name+' 이적 완료'));return;
-            }
-            if(result.talk?.status==='stale'){
-              runMarket('transfer_talk_view',context,render);return;
-            }
-            render(result.talk||{status:'closed',message:'거래를 완료할 수 없습니다.'});
+          const swap=state.roster.filter(f=>data.terms.exchange.includes(f.id));
+          if(swap.length!==data.terms.exchange.length){notice('교환 조건을 다시 불러오세요.');return;}
+          const delta=transferCenter.impact(state,{incoming:[fighter],outgoing:swap,cash:-data.terms.fee});
+          transferCenter.confirmDeal({title:fighter.name+' · 이적 확정 전 확인',
+            detail:readable(data.terms)+' · 계약 '+fighter.contract_end+'시즌 말 만료',delta,label:'이적 확정'},()=>{
+            runMarket('transfer_bargain_accept',{...context,revision:data.revision},result=>{
+              state=result.state;
+              if(result.talk?.status==='signed'){
+                changed=false;box.close();
+                queueMicrotask(()=>management(fighter.name+' 이적 완료 · 이적료 '+signedMoney(-result.talk.transfer.fee)+
+                  ' · 총주급 '+signedMoney(delta.wage[1]-delta.wage[0])));return;
+              }
+              changed=true;
+              if(result.talk?.status==='stale'){
+                queueMicrotask(()=>runMarket('transfer_talk_view',context,render));return;
+              }
+              render(result.talk||{status:'closed',message:'거래를 완료할 수 없습니다.'});
+            });
           });
         });
         actions.append(accept);
-        if(data.status==='counter'){
-          const use=document.createElement('button');use.type='button';
-          use.textContent='상대 요구 조건 입력';
-          use.addEventListener('click',()=>applyTerms(data.terms));
-          actions.append(use);
-        }
       }
-      if(!ended&&count<4){
-        const edit=document.createElement('button');edit.type='button';
-        edit.textContent='다시 제안하기';
-        edit.addEventListener('click',()=>feeInput.focus());
+      if(!ended&&count&&count<4){
+        const edit=document.createElement('button');
+        edit.type='button';
+        edit.textContent='조건 수정';
+        edit.addEventListener('click',()=>data.terms?applyTerms(data.terms):(manual.open=true,feeInput.focus()));
         actions.append(edit);
       }
       if(!ended&&count){
         const reject=document.createElement('button');reject.type='button';reject.className='action-destructive';
-        reject.textContent='역제안 거절 · 협상 종료';
+        reject.textContent='협상 종료';
         reject.addEventListener('click',()=>runMarket('transfer_bargain_decline',
           {...context,revision:data.revision},render));
         actions.append(reject);

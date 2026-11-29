@@ -32,6 +32,7 @@ class SellerBargainingTests(unittest.TestCase):
         self.assertIn('현금',offer['message'])
         self.assertEqual(offer['history'][0]['offered']['fee'],0)
         terms=offer['terms']
+        outgoing_wages=sum(f.wage for f in g.guild.fighters if f.fid in terms['exchange'])
         self.assertEqual(market.offer_status(g.world,market.Offer(
             g.guild.gid,item['seller'],item['id'],terms['fee'],
             tuple(terms['exchange'])),1)[0],'accepted')
@@ -48,7 +49,11 @@ class SellerBargainingTests(unittest.TestCase):
         self.assertEqual(g.world.guilds[item['seller']].cash,before[2]+terms['fee'])
         self.assertEqual(g.transfer_talks[(item['seller'],item['id'])]['status'],'signed')
         g.world.money.reconcile()
-        load_save(create_save(g))
+        saved=load_save(create_save(g))
+        receipt=saved.transfer_center()['receipts'][0]
+        self.assertEqual((receipt['status'],receipt['cash'],receipt['wage']),
+                         ('signed',-terms['fee'],item['wage']-outgoing_wages))
+        self.assertEqual(saved.overview()['player_journal']['difference'],0)
 
     def test_specific_fighter_and_cash_counter_uses_valid_owned_members(self):
         g=self.game

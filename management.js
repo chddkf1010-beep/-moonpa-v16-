@@ -74,7 +74,7 @@ const CAMPAIGN_NAV=[
 function campaignNavigation() {
   const tabs={office:'운영실',league:'패권지도',history:'문파 연대기',growth:'전체 육성 현황',warroom:'전술 편성',week:'월간 배치',roster:'명부',ledger:'월간 보고',journal:'누적 재정 장부',free:'낭인 시장',scout:'이적 시장',incoming:'받은 제안',facility:'건축물'};
   const active=CAMPAIGN_NAV.find(([, ,pages])=>pages.includes(currentTab==='honors'?'history':currentTab))||CAMPAIGN_NAV[0];
-  const nav=CAMPAIGN_NAV.filter(([key])=>state.phase!=='fa'||key==='free');
+  const nav=CAMPAIGN_NAV.filter(([key])=>state.phase!=='fa'||['free','ledger'].includes(key));
   const blocked=key=>state.phase==='report'&&['week','warroom','free','scout','incoming'].includes(key);
   const unread=marketUI.unreadCount();
   const bids=(state.incoming?.offers||[]).filter(r=>r.status==='open').length;
@@ -82,7 +82,7 @@ function campaignNavigation() {
     ${blocked(key)?'disabled title="결산을 마친 뒤 이용 가능"':''}>${label}${key==='free'&&unread?` <span class="market-tab-count">${unread}</span>`:''}${(key==='incoming'||key==='free')&&bids?` <span class="market-tab-count" title="받은 이적 제안">${bids}</span>`:''}</button>`;
   const groups=`<nav class="management-tabs campaign-main-nav" aria-label="주 메뉴">
     ${nav.map(([key,label])=>button(key,label,key===active[0])).join('')}</nav>`;
-  const sub=state.phase==='fa'?['free']:active[2];
+  const sub=state.phase==='fa'?(currentTab==='free'?['free']:['ledger','journal']):active[2];
   return {groups,sub:sub.length>1?`<nav class="management-tabs campaign-sub-nav" aria-label="${active[1]} 메뉴">
     ${sub.map(key=>button(key,tabs[key],key===currentTab||(key==='history'&&currentTab==='honors'))).join('')}</nav>`:''};
 }
@@ -134,7 +134,7 @@ async function management(message = '') {
   marketUI.observe(state);
   if (state.contract_review) {showContractReview();return;}
   if (state.phase==='tutorial'||state.phase==='draft') {showOpening();return;}
-  if (state.phase==='fa') currentTab='free';
+  if (state.phase==='fa'&&!['ledger','journal'].includes(currentTab)) currentTab='free';
   if (state.phase==='report' && !['office','league','history','honors','growth','roster','ledger','journal','facility'].includes(currentTab)) currentTab='ledger';
   document.querySelector('#phase').textContent='문파 운영';
   screen.onchange=null;
@@ -1777,11 +1777,17 @@ async function runMarket(path,payload,onSuccess) {
 }
 function showFree(market) { return marketUI.show(market); }
 
+let scoutPurpose='all';
+let scoutCompare=[];
 function showScout(info, selectedSeller=null) {
   const sects=new Map(info.sects.map(s=>[s.id,s]));
   const roles=[...new Set(info.candidates.map(f=>f.role))];
-  panel().innerHTML=`<section class="wood"><h2>타 문파 스카우트</h2>
-    <div class="scout-filters">
+  const center=state.transfer_center??{};
+  const needs=center.lineup_size===8?center.role_needs:{},counts=center.role_counts??{};
+  scoutCompare=scoutCompare.filter(id=>info.candidates.some(f=>f.id===id));
+  panel().innerHTML=`<section class="wood">${transferCenter.summary(state)}<h3>타 문파 스카우트</h3>
+    ${transferCenter.purposeBar(scoutPurpose)}
+    <details class="transfer-filters"><summary>세부 필터와 정렬</summary><div class="scout-filters">
       <label>문파<select id="seller"><option value="">전체 문파</option>${info.sects.map(s=>`<option value="${s.id}">${s.tier}부 · ${escapeText(s.name)}</option>`).join('')}</select></label>
       <label>포지션<select id="scout-role"><option value="">전체 역할</option>${roles.map(r=>`<option>${r}</option>`).join('')}</select></label>
       <label>현재 전력 이상<input id="min-ca" type="number" min="0" max="200" placeholder="제한 없음"></label>
@@ -1791,9 +1797,10 @@ function showScout(info, selectedSeller=null) {
       <label>나이 이하<input id="max-age" type="number" min="0" placeholder="제한 없음"></label>
       ${memberSortControl('scout',{...candidateSorts,estimate:'예상 이적료',contract_end:'계약 만료'},'pa')}
       <label><input id="scout-available" type="checkbox" checked> 이적 제한 제외</label>
-    </div><p id="scout-count"></p>
-    <div class="table-scroll"><table><thead><tr><th>후보</th><th>소속 · 역할</th><th>현재 / 잠재력</th><th>예상 이적료</th><th>주급</th></tr></thead><tbody id="scout-list"></tbody></table></div>
-    <div class="controls"><button id="scout-prev">이전</button><span id="scout-page"></span><button id="scout-next">다음</button></div></section>
+    </div></details><p id="scout-count"></p>
+    <section id="scout-comparison" aria-label="비교 후보"></section>
+    <div class="transfer-cards" id="scout-list"></div>
+    <div class="controls"><button id="scout-prev">이전</button><span id="scout-page"></span><button id="scout-next">다음</button></div>${transferCenter.receipts(state)}</section>
     <dialog class="wood trade-dialog" id="offer" aria-labelledby="trade-title"></dialog>`;
   const get=id=>panel().querySelector('#'+id);
   if(selectedSeller!==null)get('seller').value=String(selectedSeller);
@@ -1801,28 +1808,71 @@ function showScout(info, selectedSeller=null) {
   function update() {
     const seller=get('seller').value, role=get('scout-role').value;
     const max=id=>get(id).value===''?Infinity:Number(get(id).value);
-    const rows=sortMembers('scout',info.candidates.filter(f=>(seller===''||f.seller===Number(seller))&&(!role||f.role===role)
+    const filtered=sortMembers('scout',info.candidates.filter(f=>(seller===''||f.seller===Number(seller))&&(!role||f.role===role)
       && f.ca>=Number(get('min-ca').value)&&f.pa>=Number(get('min-pa').value)
       && f.estimate<=max('max-fee')&&f.wage<=max('max-wage')&&f.age<=max('max-age')
       && (!get('scout-available').checked||!f.locked)),'pa');
-    const pages=Math.max(1,Math.ceil(rows.length/30));
+    const rows=transferCenter.purposeRows(filtered,scoutPurpose,needs);
+    const highlighted=scoutPurpose==='all'?candidateRecommendations(rows.filter(f=>!f.locked),needs):
+      new Set(rows.filter(f=>!f.locked).slice(0,3).map(f=>f.id));
+    const pages=Math.max(1,Math.ceil(rows.length/24));
+    page=Math.min(page,pages-1);
     get('scout-count').textContent=`검색 결과 ${rows.length}명`;
     get('scout-page').textContent=`${page+1} / ${pages}`;
     get('scout-prev').disabled=page===0;get('scout-next').disabled=page+1>=pages;
-    get('scout-list').innerHTML=rows.slice(page*30,page*30+30).map(f=>`<tr><th scope="row"><span class="member-face">${portrait(f)}</span><button class="member-link" data-negotiate="${f.id}">${escapeText(f.name)}</button>${heroTag(f)}${f.notable?`<small>${heroDescription(f)}</small>`:''}</th>
-      <td>${escapeText(sects.get(f.seller)?.name)} · ${f.role}</td><td>${f.ca} / ${f.pa}</td><td>${money(f.estimate)}</td><td>${money(f.wage)}</td></tr>`).join('');
+    get('scout-list').innerHTML=rows.length?rows.slice(page*24,page*24+24).map(f=>{
+      const live=state.transfer_center?.live.some(talk=>talk.id===f.id);
+      return `<article class="transfer-card ${highlighted.has(f.id)?'transfer-featured':''}">
+        <header><span class="member-face">${portrait(f)}</span><div><strong>${escapeText(f.name)}</strong>
+          <small>${roleIcon(f.role_id)}${escapeText(f.role)} · ${f.age}세</small></div></header>
+        ${candidateBadges(f,{counts,needs,featured:highlighted,cash:info.cash})}
+        <p class="transfer-numbers">CA <b>${f.ca}</b> · PA <b>${f.pa}</b> · 성장 <b>+${transferCenter.gap(f)}</b></p>
+        <p class="transfer-prices"><span>예상 이적료 <b>${money(f.estimate)}</b></span> <span>주급 <b>${money(f.wage)}</b></span></p>
+        <p>${escapeText(transferCenter.reason(f,scoutPurpose,counts,needs))}</p>
+        ${f.locked||info.market_closed?'<small>현재 협상 불가</small>':live?'<small class="transfer-ongoing">협상 중 · 이번 주 유효</small>':'<small class="transfer-available">협상 가능</small>'}
+        <details><summary>소속·계약·상세 능력치</summary><p>${escapeText(sects.get(f.seller)?.name)} · ${f.contract_end}시즌 말 계약 만료</p>
+          <div class="market-mini-attrs">${MARKET_STATS.map(key=>`<span>${MARKET_STAT_NAMES[key]} <b>${f.attrs[key]}</b></span>`).join('')}</div></details>
+        <div class="market-actions"><label><input type="checkbox" data-scout-compare="${f.id}" ${scoutCompare.includes(f.id)?'checked':''}>비교 담기</label>
+          <button class="primary" type="button" data-negotiate="${f.id}" ${f.locked||info.market_closed?'disabled':''}>${live?'협상 이어가기':'예상 조건 보기'}</button></div></article>`;
+    }).join(''):uiStateMessage('empty','조건에 맞는 이적 후보가 없습니다.','영입 목적이나 필터를 바꿔 보세요.');
     get('scout-list').querySelectorAll('[data-negotiate]').forEach(button=>button.onclick=()=>
       showOffer(info,rows.find(f=>f.id===Number(button.dataset.negotiate))));
+    get('scout-list').querySelectorAll('[data-scout-compare]').forEach(input=>input.onchange=()=>{
+      const id=Number(input.dataset.scoutCompare);
+      if(input.checked&&scoutCompare.length>=3){input.checked=false;notice('후보 비교는 최대 3명까지 가능합니다.');return;}
+      if(input.checked)scoutCompare.push(id);
+      else scoutCompare=scoutCompare.filter(value=>value!==id);
+      compare();
+    });
+    bindPortraits();
   }
+  function compare(){
+    const cards=scoutCompare.map(id=>info.candidates.find(f=>f.id===id));
+    get('scout-comparison').innerHTML=cards.length?`<h3>이적 후보 비교 · ${cards.length}/3명</h3>
+      <div class="market-comparison-grid">${cards.map(f=>`<article class="market-comparison-card"><strong>${escapeText(f.name)}</strong>
+        <p>${escapeText(f.role)} · CA ${f.ca} / PA ${f.pa} · 성장 +${transferCenter.gap(f)}</p>
+        <p>예상 이적료 ${money(f.estimate)} · 주급 ${money(f.wage)}</p></article>`).join('')}</div>`:'';
+  }
+  transferCenter.bind(panel());
+  panel().querySelectorAll('[data-market-purpose]').forEach(button=>button.onclick=()=>{
+    scoutPurpose=button.dataset.marketPurpose;page=0;
+    panel().querySelectorAll('[data-market-purpose]').forEach(b=>b.setAttribute('aria-pressed',String(b===button)));
+    update();
+  });
   panel().querySelector('.scout-filters').oninput=event=>{
     if(!event.target.closest('[data-sort-list]')){page=0;update();}
   };
   panel().querySelector('.scout-filters').onchange=panel().querySelector('.scout-filters').oninput;
-  bindSort(panel(),'scout',()=>{page=0;update();bindPortraits();});
+  bindSort(panel(),'scout',()=>{
+    scoutPurpose='all';page=0;
+    panel().querySelectorAll('[data-market-purpose]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.marketPurpose==='all')));
+    update();
+  });
 
   get('scout-prev').onclick=()=>{page--;update();};
   get('scout-next').onclick=()=>{page++;update();};
-  update();
+  get('offer').addEventListener('close',()=>{if(currentTab==='scout'&&get('scout-list'))update();});
+  update();compare();transferCenter.resume(info);
 }
 function showOffer(info,fighter) {
   return transferTalkUI.open(info,fighter);
@@ -1834,23 +1884,24 @@ function showIncoming(){
   if(!data){panel().textContent='이적 제안 정보를 불러올 수 없습니다.';return;}
   const safe=escapeText, send=(path,payload)=>request(path,{season:state.season,week:state.week,...payload});
   const listed=Object.entries(data.listings);
-  const open=data.offers.filter(r=>r.status==='open'), closed=data.offers.filter(r=>r.status!=='open');
+  const open=data.offers.filter(r=>r.status==='open');
   const labels={offered:'첫 제안',agreed:'조건 동의 · 최종 수락 필요',counter:'상대 역제안',refused:'조건 거절 · 기존 제안 유지',accepted:'이적 완료',rejected:'거절',expired:'만료',withdrawn:'철회'};
   const disabled=data.blocked?'disabled':'';
-  panel().innerHTML=`<section class="wood"><h2>우리 문파 이적 매물</h2>
+  panel().innerHTML=`<section class="wood">${transferCenter.summary(state)}<h3>우리 문파 이적 매물</h3>
   <p class="muted-copy">매물 등록은 영입 제안을 유도할 뿐 자동 매각하지 않습니다. 부상·이적 제한·양측 정원과 급여를 확인합니다.</p>
   <div class="controls"><label>문파원 <select id="incoming-member"><option value="">선택</option>${state.roster.filter(f=>!f.injured&&!f.expedition).map(f=>`<option value="${f.id}">${safe(f.name)} · ${safe(f.role)} · CA ${f.ca}</option>`).join('')}</select></label>
   <label>희망 이적금 <input id="incoming-price" type="number" min="0" max="10000000" step="1" value="300"></label><button id="incoming-list" ${disabled}>등록·수정</button></div>
   ${listed.length?listed.map(([id,price])=>`<p>${safe(state.roster.find(f=>f.id===Number(id))?.name||'#'+id)} · ${money(price)} <button type="button" class="action-destructive" data-withdraw="${id}" ${disabled}>철회</button></p>`).join(''):uiStateMessage('empty','등록된 매물이 없습니다.','위 목록에서 문파원을 선택해 등록할 수 있습니다.')}</section>
   <section class="wood"><h2>받은 영입 제안 (${open.length})</h2><p class="muted-copy">최대 3회 역제안 · 조건 합의 후 최종 수락해야 이적됩니다. 제안은 주차 기준 3주 유효합니다.</p>
   ${open.length?open.map(r=>`<article class="wood" data-incoming-id="${r.id}"><h3>${safe(r.buyer_name)} → ${safe(r.fighter_name)}</h3>
-    <p><strong>${money(r.fee)}</strong> ${r.exchange_names.length?' + '+r.exchange_names.map(safe).join(' · '):''} · ${r.remaining}주 남음</p>
+    <p><strong>${money(r.fee)}</strong> ${r.exchange_names.length?' + '+r.exchange_names.map(safe).join(' · '):''} · <span class="${r.remaining<=1?'transfer-expiring':''}">${r.remaining}주 남음</span></p>
     <p>${labels[r.reply]} · 역제안 ${r.attempts}/3</p>
     <div class="controls"><button class="primary" data-bid-action="accept" ${disabled}>최종 수락</button><button class="action-destructive" data-bid-action="reject" ${disabled}>거절</button></div>
     <details><summary>역제안 조건</summary><label>이적금 <input data-bid-fee type="number" min="0" max="10000000" step="1" value="${r.fee}"></label>
     <label>받을 문파원 (최대 3명, Ctrl/Command로 복수 선택)<select data-bid-exchange multiple size="5">${r.candidates.map(f=>`<option value="${f.id}" ${r.exchange.includes(f.id)?'selected':''}>${safe(f.name)} · 추정 CA ${f.ca} / PA ${f.pa} · 주급 ${money(f.wage)}</option>`).join('')}</select></label>
     <button data-bid-action="counter" ${data.blocked||r.attempts>=3?'disabled':''}>역제안 보내기</button></details></article>`).join(''):uiStateMessage('empty','현재 유효한 제안이 없습니다.','월간 운영 후 다시 확인하세요.')}</section>
-  <section class="wood"><h3>최근 제안 기록</h3>${closed.slice(0,12).map(r=>`<p>${safe(r.buyer_name)} · ${safe(r.fighter_name)} · ${labels[r.status]} · ${money(r.fee)}</p>`).join('')||uiStateMessage('empty','종료된 제안이 없습니다.')}</section>`;
+  <section class="wood">${transferCenter.receipts(state)}</section>`;
+  transferCenter.bind(panel());
   panel().querySelector('#incoming-list').onclick=()=>{
     const member=panel().querySelector('#incoming-member').value, raw=panel().querySelector('#incoming-price').value;
     if(!member||raw===''){notice('문파원과 희망 이적금을 입력하세요.');return;}
@@ -1860,8 +1911,21 @@ function showIncoming(){
   panel().querySelectorAll('[data-bid-action]').forEach(b=>b.onclick=()=>{
     const row=b.closest('[data-incoming-id]'),r=open.find(x=>x.id===Number(row.dataset.incomingId)),choice=b.dataset.bidAction;
     if(!r)return;
-    if(choice==='accept'&&!window.confirm(r.fighter_name+'의 이적을 최종 확정할까요?'))return;
     const payload={id:r.id,revision:r.revision,choice};
+    if(choice==='accept'){
+      const departing=state.roster.find(f=>f.id===r.fighter);
+      const swap=r.exchange_members??r.candidates.filter(f=>r.exchange.includes(f.id));
+      if(!departing||swap.length!==r.exchange.length){notice('현재 거래 조건을 다시 불러오세요.');return;}
+      const delta=transferCenter.impact(state,{incoming:swap,outgoing:[departing],cash:r.fee});
+      transferCenter.confirmDeal({title:r.fighter_name+' · 받은 이적 제안',
+        detail:r.buyer_name+' · 받는 현금 '+money(r.fee),delta,label:'이적 확정'},()=>{
+        runMarket('incoming_respond',{season:state.season,week:state.week,...payload},result=>{
+          state=result;
+          queueMicrotask(()=>management(r.fighter_name+' 이적 완료 · 받은 현금 '+signedMoney(r.fee)+' · 총주급 '+signedMoney(delta.wage[1]-delta.wage[0])));
+        });
+      });
+      return;
+    }
     if(choice==='counter'){
       const raw=row.querySelector('[data-bid-fee]').value;
       if(raw===''){notice('이적금을 입력하세요.');return;}
