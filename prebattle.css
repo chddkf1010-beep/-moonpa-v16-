@@ -60,3 +60,6 @@
 .field-metrics { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .65rem; margin-bottom: .75rem; }
 .field-metrics label { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: .25rem; align-items: baseline; font-size: .83rem; cursor: default; }
 .field-metrics progress { grid-column: 1/-1; }
+
+/* Live tactical checklist */
+.pb-check-board ul{display:grid;gap:5px;list-style:none;padding:0;margin:10px 0}.pb-check-board li{font-size:.9rem;line-height:1.4}.pb-check-board li span{display:inline-block;width:1.15rem;font-weight:bold}.pb-check-ok{color:#a6cbb2}.pb-check-warning{color:#e4ba77}.pb-check-error{color:#f0a197}.prebattle-slot.pb-slot-problem{border-color:#d7aa67;box-shadow:inset 3px 0 #d7aa67}.prebattle-slot[hidden]{display:none!important}.pb-check-board .controls{flex-wrap:wrap}
