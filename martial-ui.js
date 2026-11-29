@@ -263,14 +263,14 @@ const martialUI = (() => {
         <div class="martial-save"><button id="save-skills" class="primary" type="button" data-arts="save"
           data-arts-focus="save" ${persisted()||!canWrite()||overflow()?'disabled':''}>장착 저장</button>
           ${undo?`<button type="button" data-arts="undo" data-arts-focus="undo">장착 변경 되돌리기</button>`:''}</div>
-        <details class="martial-guide"><summary>추천 무공</summary>
+        <details class="martial-guide operation-disclosure" data-mode-disclosure ${typeof operationViewMode==='function'&&operationViewMode()==='detail'?'open':''}><summary>추천 무공</summary>
           ${recommendations.length?`<ol class="martial-recommendations">${recommendations.map(({skill,reason})=>
             `<li><b>${escape(skill.name)}</b><small>${escape(reason)}</small></li>`).join('')}</ol>`:'<p>해금된 무공이 없습니다.</p>'}</details>
-        <details class="martial-guide"><summary>연계 전술</summary>
+        <details class="martial-guide operation-disclosure" data-mode-disclosure ${typeof operationViewMode==='function'&&operationViewMode()==='detail'?'open':''}><summary>연계 전술</summary>
           ${pairs.length?pairs.map(pair=>`<p><b>${escape(pair.first.name)} + ${escape(pair.second.name)}</b> · ${escape(pair.note)}</p>`).join(''):
             '<p>함께 활용할 수 있는 두 무공을 장착하면 전술 설명이 표시됩니다.</p>'}
           <small>기존 기술을 순서대로 사용하는 운용 예시입니다.</small></details>
-        <details class="martial-guide"><summary>해금과 무공 포인트 획득</summary>
+        <details class="martial-guide operation-disclosure" data-mode-disclosure ${typeof operationViewMode==='function'&&operationViewMode()==='detail'?'open':''}><summary>해금과 무공 포인트 획득</summary>
           <ul><li>일반 무공은 레벨에 따라 자동 해금됩니다. 레벨이 오를 때 무공 포인트를 1점 얻습니다. <a href="#member-cultivation">성장 기록 보기</a></li>
           <li>전승받은 비전 무공은 <a href="#member-personal-story">개인 서사</a>에서 확인할 수 있습니다.</li>
           <li>숙련은 최대 3단계이며 단계마다 1점이 듭니다. 장착과 교체는 무료입니다.</li></ul></details>
