@@ -9,6 +9,50 @@ def month_number(week):
     return bisect_left(MONTH_ENDS, week)+1
 
 
+
+def metric_snapshot(guild):
+    """Capture real roster values; no simulation, RNG, or financial changes."""
+    from moonpa_growth import ATTRIBUTES
+    members={}
+    for f in guild.fighters:
+        attrs={key:round(min(200,value+sum(t.bonus for t in f.development.traits
+                                           if t.attribute==i)),1)
+               for i,(key,value) in enumerate(zip(ATTRIBUTES,f.development.attributes))}
+        members[f.fid]=dict(ca=round(f.ca,1),pa=round(f.pa,1),attrs=attrs)
+    return dict(ca=round(sum(row['ca'] for row in members.values()),1),
+                renown=round(guild.renown,2),members=members)
+
+
+def metric_changes(before, after):
+    """Compare exactly the same member IDs; roster total includes arrivals/departures."""
+    diff=lambda a,b: round(b-a,2)
+    members={}
+    for fid in before['members'].keys() & after['members'].keys():
+        old,new=before['members'][fid],after['members'][fid]
+        members[fid]=dict(ca=diff(old['ca'],new['ca']),pa=diff(old['pa'],new['pa']),
+                          attrs={key:diff(old['attrs'][key],new['attrs'][key])
+                                 for key in old['attrs'].keys() & new['attrs'].keys()})
+    return dict(ca=diff(before['ca'],after['ca']),
+                renown=diff(before['renown'],after['renown']),members=members,
+                joined=len(after['members'].keys()-before['members'].keys()),
+                left=len(before['members'].keys()-after['members'].keys()))
+
+
+def valid_metric_snapshot(data):
+    from math import isfinite
+    from moonpa_growth import ATTRIBUTES
+    numeric=lambda n: type(n) in (int,float) and isfinite(n)
+    return (type(data) is dict and set(data)=={'ca','renown','members'}
+            and numeric(data['ca']) and numeric(data['renown'])
+            and type(data['members']) is dict
+            and all(type(fid) is int and type(row) is dict
+                    and set(row)=={'ca','pa','attrs'}
+                    and numeric(row['ca']) and numeric(row['pa'])
+                    and type(row['attrs']) is dict and set(row['attrs'])==set(ATTRIBUTES)
+                    and all(numeric(v) for v in row['attrs'].values())
+                    for fid,row in data['members'].items()))
+
+
 def summarize(reports, month, end_week):
     first,last=reports[0],reports[-1]
     summary=dict(last,month=month,week=first['week'],end_week=end_week,
