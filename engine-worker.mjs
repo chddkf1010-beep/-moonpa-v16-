@@ -29,7 +29,7 @@ const SAVE_AFTER = new Set([
   'advance_phase','draft_pick','upgrade','group_finish','group_auto','capture_resolve','equip','train_skill','transfer_accept',
   'contract_decision','recruit','month','week','start','round','dismiss_battle','new_game','import_save',
   'elite_inspect','elite_decide','elite_finish','found_sect','treasury_policy','prebattle_save',
-  'growth_focus_set','growth_focus_auto','group_assign','prebattle_arena_save',
+  'growth_focus_set','growth_focus_batch','growth_focus_auto','group_assign','prebattle_arena_save',
   'transfer_bargain','transfer_bargain_accept','transfer_bargain_decline','incoming_listing','incoming_respond'
 ]);
 
