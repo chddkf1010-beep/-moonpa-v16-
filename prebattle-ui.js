@@ -28,7 +28,7 @@ function tacticalChecklist(plan,roster,enemy,mode,dirty){
   const rows=[], slots=plan.formation??[], filled=slots.map((e,i)=>({e,i,f:roster.find(f=>f.id===e.id)})).filter(x=>x.e.id);
   const add=(tone,text,indices=[])=>rows.push({tone,text,indices});
   const ids=new Set(filled.map(x=>x.e.id));
-  add(filled.length===8&&ids.size===8?'ok':'error',`${ids.size}/8명 편성${ids.size!==filled.length?' · 중복 인원 있음':''}`,slots.map((e,i)=>!e.id?i:null).filter(i=>i!==null));
+  add(filled.length===8&&ids.size===8?'ok':'error',`${ids.size}/8명 편성${ids.size!==filled.length?' · 중복 인원 있음':''}`,Array.from({length:8},(_,i)=>i).filter(i=>!slots[i]?.id));
   const unavailable=filled.filter(x=>!x.f||!x.f.available);
   add(unavailable.length?'error':'ok',unavailable.length?`출전 불가 ${unavailable.length}명 · ${unavailable.map(x=>x.f?.name??x.e.id).join(', ')}`:'편성 문파원 출전 가능',unavailable.map(x=>x.i));
   const front=filled.filter(x=>x.e.row==='front'),back=filled.filter(x=>x.e.row==='back');
