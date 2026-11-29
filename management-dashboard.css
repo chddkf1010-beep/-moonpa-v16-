@@ -388,3 +388,11 @@
 @media(max-width:640px) {
   .campaign-hud .hud-month { flex-basis:100%; }
 }
+
+/* Optional analysis stays reachable in both display modes. */
+.operation-disclosure{margin:12px 0;border:1px solid #596658;border-radius:7px;padding:9px 12px;min-width:0}.operation-disclosure>summary{cursor:pointer;color:#e1d2ad;font-weight:600;font-size:.92rem;line-height:1.5}.operation-disclosure[open]>summary{margin-bottom:9px}.office-season-disclosure{margin-top:18px}.operation-disclosure>.office-summary-grid{margin-top:10px}
+#screen[data-view-mode="simple"] .roster-rich-table th:nth-child(4):not([colspan]),#screen[data-view-mode="simple"] .roster-rich-table td:nth-child(4){display:none}
+#screen[data-view-mode="simple"] .roster-rich-table .roster-meter{display:none}
+#screen[data-view-mode="simple"] .roster-rich-table th,#screen[data-view-mode="simple"] .roster-rich-table td{padding-block:6px}
+#screen[data-view-mode="simple"] .prebattle-enemy:has(details:not([open])){align-self:start}
+@media(max-width:640px){.operation-disclosure{padding:8px}.view-mode-options{order:1}}
