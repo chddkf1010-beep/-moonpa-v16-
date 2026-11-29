@@ -24,6 +24,23 @@ class PlayerJournalTest(unittest.TestCase):
         self.assertEqual(self.w.money.entries,[])
         self.assertEqual(self.c.overview()['player_journal']['difference'],0)
 
+    def test_territory_cash_tags_round_trip_alongside_old_untagged_rows(self):
+        self.w.money.credit(self.g,15,'territory_gross')
+        self.c.submit_week(1,1,{})
+        report=self.c.week_report
+        posted=[r for r in report['entries'] if r['category'] in journal.TERRITORY_CATEGORIES]
+        self.assertTrue(posted)
+        gross={r['zone']:r['amount'] for r in posted if r['category']=='territory_gross'}
+        self.assertEqual(gross,{r['zone']:r['gross'] for r in report['territories']})
+        restored=load_save(create_save(self.c))
+        recent=restored.world.player_journal['recent']
+        self.assertTrue(any(r['category']=='territory_gross' and 'zone' not in r for r in recent))
+        self.assertEqual([r for r in recent if 'zone' in r],
+                         [r for r in self.j['recent'] if 'zone' in r])
+        tagged=next(r for r in recent if 'zone' in r)
+        tagged['zone']=-1
+        self.assertFalse(journal.validate(restored.world,restored.guild,restored.world.player_journal))
+
     def test_cash_move_outside_month_and_sign_separation(self):
         other=next(g for g in self.w.guilds.values() if g is not self.g)
         self.w.money.credit(other,1000,'test_npc')

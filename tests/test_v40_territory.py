@@ -71,6 +71,32 @@ class TerritoryTest(unittest.TestCase):
         self.assertEqual(len(report['tactical_defenses']),1)
         self.assertEqual(sum(row['amount'] for row in report['entries']),report['cash_change'])
 
+    def test_monthly_report_records_no_attack_and_protected_sites(self):
+        self.home.protected_until=self.c.clock+10
+        with self.scheduled(self.home.zid,self.rivals):
+            self.c.submit_month(1,1,dict(group_mode=True,unfilled_attack=4))
+        restored=load_save(create_save(self.c))
+        self.assertEqual(restored.week_report['battle_absence'],dict(attack='unfilled', defense=['protected']))
+        self.assertEqual(restored.week_report['briefing']['defenses'],[])
+
+    def test_lost_defense_links_only_the_posted_four_days_of_revenue(self):
+        c=self.c
+        with self.scheduled(self.home.zid,self.rivals[:1]):
+            c.submit_month(1,1,dict(group_mode=True))
+            self.finish(c,1)
+            c.continue_month()
+        restored=load_save(create_save(c))
+        report=restored.week_report
+        site_txs=[r for r in report['entries'] if r.get('zone')==self.home.zid]
+        tier=economy.TIERS[self.home.tier]
+        self.assertEqual({r['week'] for r in site_txs},{1})
+        self.assertEqual(sum(r['amount'] for r in site_txs if r['category']=='territory_gross'),
+                         round(4*tier['gross']*self.home.multiplier))
+        self.assertEqual(sum(r['amount'] for r in site_txs if r['category']=='territory_direct_maintenance'),
+                         -round(4*tier['zone_cost']*self.home.multiplier))
+        self.assertNotIn('defense',report['battle_absence'])
+        self.assertEqual(restored.overview()['player_journal']['difference'],0)
+
     def test_monthly_defense_does_not_repeat_after_save(self):
         c=self.c; crew=[f.fid for f in self.g.fighters[:8]]
         with self.scheduled(self.home.zid,self.rivals[:1]):

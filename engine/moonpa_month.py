@@ -22,6 +22,16 @@ def summarize(reports, month, end_week):
     summary['tournament_final']=next((r['tournament_final'] for r in reversed(reports) if r.get('tournament_final')),None)
     summary['conquest_final']=next((r['conquest_final'] for r in reports if r.get('conquest_final')),None)
     summary['tactical_defense']=next(iter(summary['tactical_defenses']),None)
+    absence={}
+    attack=first.get('battle_absence',{}).get('attack')
+    if attack and not summary['battle']:
+        absence['attack']=attack
+    # Old in-progress saves may lack reasons for earlier weeks.
+    if not any(r['briefing']['defenses'] or r.get('tactical_defenses') for r in reports):
+        reasons=[r.get('battle_absence',{}).get('defense') for r in reports]
+        if all(reasons):
+            absence['defense']=['no_attack'] if 'no_attack' in reasons else list(dict.fromkeys(reasons))
+    summary['battle_absence']=absence
     assert sum(e['amount'] for e in summary['entries'])==summary['cash_change']
     summary['briefing']=dict(last['briefing'],
         rank_before=first['briefing']['rank_before'],

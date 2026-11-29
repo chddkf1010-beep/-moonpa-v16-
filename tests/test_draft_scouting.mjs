@@ -7,8 +7,10 @@ const source = readFileSync(join(root, 'management.js'), 'utf8');
 const start = source.indexOf('const DRAFT_ROLE_NAMES');
 const end = source.indexOf('function showOpening(');
 assert.ok(start > -1 && end > start, 'draft helpers must stay above showOpening');
-const {draftRoleNeeds, draftFilterCandidates} = new Function(
-  source.slice(start, end) + '\nreturn {draftRoleNeeds,draftFilterCandidates};')();
+const data = new Map();
+const localStorage={getItem:key=>data.get(key)??null,setItem:(key,value)=>data.set(key,value)};
+const {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences} = new Function('window',
+  source.slice(start, end) + '\nreturn {draftRoleNeeds,draftFilterCandidates,draftReinforcement,readDraftPreferences,writeDraftPreferences};')({localStorage});
 
 const fighter = (id, role_id, ca) => ({id, role_id, ca, name: 'F' + id});
 const lineup = {size:8, role_counts:[3,2,0,1,0,2], role_needs:[0,0,4,1,5,0]};
@@ -50,4 +52,22 @@ test('draft screen exposes role chips, a need-only toggle and a gap sort', () =>
   assert.match(draft, /draftFilterCandidates\(draft\.candidates/);
   assert.match(draft, /조건에 맞는 신인 후보가 없습니다/);
   assert.match(source, /const draftSorts=\{[^}]*need:'주력 8인 부족 역할'/);
+});
+
+
+test('draft badges give the actual count behind the recommendation', () => {
+  const {counts}=draftRoleNeeds(lineup);
+  assert.deepEqual(draftReinforcement({role_id:4,need:5},counts),{badge:'우선 보강',reason:'주력 8인에 치유 없음'});
+  assert.deepEqual(draftReinforcement({role_id:3,need:1},counts),{badge:'추가 보강',reason:'주력 8인에 주술 1명'});
+  assert.equal(draftReinforcement({role_id:0,need:0},counts),null);
+});
+
+test('draft choices persist with safe defaults for invalid browser preferences', () => {
+  const chosen={role:'4',needOnly:true,key:'need',ascending:true};
+  writeDraftPreferences(chosen);
+  assert.deepEqual(readDraftPreferences(),chosen);
+  writeDraftPreferences({role:'invalid',needOnly:1,key:'invalid',ascending:'true'});
+  assert.deepEqual(readDraftPreferences(),{role:'all',needOnly:false,key:'pa',ascending:false});
+  data.set('moonpa.draft.preferences.v1','corrupt');
+  assert.deepEqual(readDraftPreferences(),{role:'all',needOnly:false,key:'pa',ascending:false});
 });

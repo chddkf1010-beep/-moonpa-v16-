@@ -1,6 +1,7 @@
 """Persistent, player-only cash journal; independent of temporary monthly capture."""
 RECENT_LIMIT=120
 FLOWS={'source','sink','transfer_in','transfer_out'}
+TERRITORY_CATEGORIES={'territory_gross','territory_direct_maintenance','territory_scale_overhead'}
 
 def start(world,guild,season,week,origin):
     cash=0 if world.player_bankrupted else guild.cash
@@ -74,7 +75,10 @@ def validate(world,guild,j):
     if (balance,inc,out,count)!=(j['closing'],j['income'],j['expenses'],j['count']):return False
     previous=None
     for seq,row in enumerate(recent,j['count']-len(recent)+1):
-        if type(row) is not dict or set(row)!={'season','week','global_week','guild','category','flow','amount','before','after','counterparty','transfer_id','seq'}:return False
+        required={'season','week','global_week','guild','category','flow','amount','before','after','counterparty','transfer_id','seq'}
+        if type(row) is not dict or set(row)-{'zone'}!=required:return False
+        if 'zone' in row and (type(row['zone']) is not int or not 0<=row['zone']<len(world.zones)
+                              or row['category'] not in TERRITORY_CATEGORIES):return False
         if row['seq']!=seq or row['guild']!=j['guild'] or row['season'] not in periods or not nonnegative(row['global_week']) or type(row['week']) is not int or not 1<=row['week']<=52:return False
         if type(row['category']) is not str or not 0<len(row['category'])<=100 or row['flow'] not in FLOWS:return False
         if type(row['amount']) is not int or not row['amount'] or not nonnegative(row['before']) or not nonnegative(row['after']):return False

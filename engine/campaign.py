@@ -1768,6 +1768,9 @@ class Campaign:
             raise ValueError(f'보유 거점과 수비대 {defense_size}명을 확인하세요.')
         rest = assignment.get('rest', [])
         attack = assignment.get('attack')
+        unfilled_attack = assignment.get('unfilled_attack', 0)
+        if type(unfilled_attack) is not int or not 0<=unfilled_attack<8 or (unfilled_attack and attack):
+            raise ValueError('미편성 공격대 인원을 확인하세요.')
         battle_setup = []
         if attack is not None:
             if (not isinstance(attack,dict) or type(attack.get('zone')) is not int or
@@ -1843,6 +1846,8 @@ class Campaign:
                 preparation += elite_order['offer']['cost'] + max(0, len(elite_order['members'])-3)*2
             plan['budget'] = dict(fixed=self.operations_view()['fixed'], preparation=preparation)
         if group_mode:
+            if unfilled_attack:
+                plan['unfilled_attack'] = unfilled_attack
             plan['territory_rules'] = 2
             plan['group_mode'] = True
             plan['manual_defense'] = manual_defense
@@ -2152,6 +2157,8 @@ class Campaign:
                             for f in self.guild.fighters}
         season, week = self.season, self.week
         w.season_active, w.week_active, w.globalweek = season, week, self.clock
+        home_sites = [z for z in w.zones if z.owner==self.guild.gid and z.tier==self.guild.tier]
+        exposed_home = any(z.protected_until<=self.clock for z in home_sites)
         defense = plan.get('defense_setup') if plan else None
         contests = []
         if defense:
@@ -2361,8 +2368,19 @@ class Campaign:
         assert sum(e['amount'] for e in entries)==change
         if battle_result is not None:
             battle_result['cash_change'] = change
+        absence = {}
+        if plan and not battle:
+            if cup: absence['attack'] = 'tournament'
+            elif ai_final: absence['attack'] = 'eliminated'
+            elif plan.get('unfilled_attack'): absence['attack'] = 'unfilled'
+            else: absence['attack'] = 'no_order'
+        if plan and not contests and not any(i['defender']==self.guild.gid for i in incidents):
+            if cup: absence['defense'] = 'tournament'
+            elif not home_sites: absence['defense'] = 'no_sites'
+            elif not exposed_home: absence['defense'] = 'protected'
+            else: absence['defense'] = 'no_attack'
         self.recruitment_attempts.clear()
-        self.week_report = dict(season=season, week=week, battle=battle_result,
+        self.week_report = dict(battle_absence=absence, season=season, week=week, battle=battle_result,
                                 cash_before=before, cash=self.guild.cash, cash_change=change,
                                 conquest_duels=[dict(zone=conquest['zone'],winner=w.guilds[duel['winner']].name,
                                     sides=[w.guilds[gid].name for gid in duel['sides']],

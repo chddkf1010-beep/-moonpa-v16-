@@ -219,7 +219,7 @@ class Ledger:
         if getattr(self.world,'season_active',None) is not None:season=self.world.season_active
         week=getattr(self.world,'week_active',0)
         return season,week,t
-    def _record(self,g,category,delta,flow,counterparty=None,transfer_id=None):
+    def _record(self,g,category,delta,flow,counterparty=None,transfer_id=None,*,zone=None):
         assert isinstance(delta,int) and g.cash+delta>=0,(g.gid,category,g.cash,delta)
         before=g.cash;g.cash+=delta
         season,week,t=self._time()
@@ -240,18 +240,19 @@ class Ledger:
         row=dict(season=season,week=week,global_week=t,guild=g.gid,
                  category=category,flow=flow,amount=delta,before=before,after=g.cash,
                  counterparty=counterparty,transfer_id=transfer_id)
+        if zone is not None:row['zone']=zone
         if self.capture:self.entries.append(row)
         if getattr(self.world,'player_journal',None) is not None:
             import moonpa_player_ledger as player_ledger
             player_ledger.record(self.world,row)
-    def credit(self,g,amount,category):
+    def credit(self,g,amount,category,*,zone=None):
         amount=int(round(amount));assert amount>=0
-        if amount:self._record(g,category,amount,'source')
+        if amount:self._record(g,category,amount,'source',zone=zone)
         return amount
-    def spend(self,g,amount,category,partial=False):
+    def spend(self,g,amount,category,partial=False,*,zone=None):
         amount=int(round(amount));assert amount>=0
         paid=min(g.cash,amount) if partial else (amount if g.cash>=amount else 0)
-        if paid:self._record(g,category,-paid,'sink')
+        if paid:self._record(g,category,-paid,'sink',zone=zone)
         return paid
     def move(self,payer,receiver,amount,category='transfer_fee'):
         amount=int(round(amount));assert amount>=0 and payer.gid!=receiver.gid
@@ -1005,13 +1006,13 @@ def collect_zone_income(w,old_owners,g,week):
         items.append((gross,maintenance,z))
     items.sort(key=lambda x:x[0]-x[1],reverse=True)
     for i,(gross,maintenance,z) in enumerate(items):
-        w.money.credit(g,gross,'territory_gross')
+        w.money.credit(g,gross,'territory_gross',zone=z.zid)
         # Gross always arrives together with the direct maintenance for that zone.
-        paid=w.money.spend(g,maintenance,'territory_direct_maintenance')
+        paid=w.money.spend(g,maintenance,'territory_direct_maintenance',zone=z.zid)
         assert paid==maintenance,(g.gid,z.zid)
         net=gross-maintenance
         overhead=round(net*(1-[1.,.65,.4,.3,.2][min(i,4)]))
-        if overhead:w.money.spend(g,overhead,'territory_scale_overhead')
+        if overhead:w.money.spend(g,overhead,'territory_scale_overhead',zone=z.zid)
 
 
 def train_week(w, g, plan, week, invest):

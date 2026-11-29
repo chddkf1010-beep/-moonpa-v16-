@@ -20,8 +20,8 @@ const state = {month: 1, guild: '청운문'};
 const siteName = (id, name) => name || '구역 ' + id;
 const money = value => Number(value).toLocaleString('ko-KR');
 const escapeText = value => String(value ?? '');
-const brief = () => new Function('state', 'siteName', 'money', 'escapeText', 'defenseReports',
-  ['settlementContests','settlementContestCards','weeklyBriefing'].map(extract).join('\n') + '\nreturn weeklyBriefing;')(state, siteName, money, escapeText, r=>r.tactical_defenses??[]);
+const brief = () => new Function('state', 'siteName', 'money', 'escapeText', 'defenseReports', 'signedMoney',
+  ['settlementContests','settlementContestCards','settlementAbsence','settlementTerritoryFinance','settlementFinanceTable','weeklyBriefing'].map(extract).join('\n') + '\nreturn weeklyBriefing;')(state, siteName, money, escapeText, r=>r.tactical_defenses??[], money);
 
 const report = battle => ({
   season: 2, month: 1, week: 1, end_week: 4, cash_change: 312, members: [],
@@ -96,4 +96,31 @@ test('if our attackers lose the qualifier, the final credits the rival', () => {
   const html=brief()(fixture);
   assert.match(html,/최종전 화산 · <strong>점령 성공/);
   assert.doesNotMatch(html,/우리 공격대 ·/);
+});
+
+
+test('no-battle explanations only use recorded reasons', () => {
+  const fixture=report(null);
+  fixture.battle_absence={attack:'unfilled',defense:['protected','tournament']};
+  assert.match(brief()(fixture),/8명 미편성.*보호 기간.*거점 방어전 중지/s);
+  assert.doesNotMatch(brief()(report(null)),/보유 거점이 공격받은 기록 없음/);
+});
+
+test('battle ledger joins actual site and week, excluding pooled garrison and old rows', () => {
+  const fixture=report({practice:false,success:true,zone:3,zone_name:'노구진'});
+  fixture.entries=[
+    {week:1,zone:3,category:'territory_gross',amount:350},
+    {week:1,zone:3,category:'territory_direct_maintenance',amount:-75},
+    {week:1,zone:3,category:'territory_scale_overhead',amount:-40},
+    {week:1,zone:8,category:'territory_gross',amount:622},
+    {week:2,zone:3,category:'territory_gross',amount:733},
+    {week:1,category:'territory_gross',amount:844},
+    {week:1,category:'garrison_cost',amount:-91}
+  ];
+  const html=brief()(fixture);
+  assert.match(html,/전투 거점의 주간 장부/);
+  assert.match(html,/1주 · 노구진.*350.*75.*40.*235/s);
+  assert.doesNotMatch(html,/622|733|844|91/);
+  fixture.entries=fixture.entries.filter(r=>r.zone!==3);
+  assert.doesNotMatch(brief()(fixture),/전투 거점의 주간 장부/);
 });

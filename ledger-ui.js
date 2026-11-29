@@ -100,7 +100,7 @@ const ledgerUI = (() => {
     function transactions(){
       const filter=root.querySelector('#journal-filter').value, cat=root.querySelector('#journal-category').value;
       const rows=j.recent.filter(r=>(!cat||r.category===cat)&&(filter==='all'||(filter==='income'?r.amount>0:r.amount<0)));
-      root.querySelector('#journal-rows').innerHTML=rows.map(r=>'<tr><td>'+r.season+'시즌 '+r.week+'주</td><td>'+label(r.category)+'</td><td class="'+(r.amount>0?'positive':'negative')+'">'+signed(r.amount)+'</td><td>'+money(r.after)+'</td></tr>').join('')||'<tr><td colspan="4">표시할 거래가 없습니다.</td></tr>';
+      root.querySelector('#journal-rows').innerHTML=rows.map(r=>'<tr><td>'+r.season+'시즌 '+r.week+'주</td><td>'+label(r.category)+(Number.isInteger(r.zone)?' · '+e(overview.zones?.find(z=>z.id===r.zone)?.name??('구역 '+r.zone)):'')+'</td><td class="'+(r.amount>0?'positive':'negative')+'">'+signed(r.amount)+'</td><td>'+money(r.after)+'</td></tr>').join('')||'<tr><td colspan="4">표시할 거래가 없습니다.</td></tr>';
       root.querySelector('#journal-count').textContent=rows.length+'건 표시 / 전체 '+j.count+'건';
     }
     sel.onchange=breakdown;root.querySelector('#journal-filter').onchange=transactions;root.querySelector('#journal-category').onchange=transactions;

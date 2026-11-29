@@ -339,3 +339,9 @@ dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px}dt,dd{margin
 .settlement-contest h4 { margin: 0 0 .45rem; color: var(--gold); }
 .settlement-contest ol { margin: 0 0 .5rem; padding-inline-start: 1.5rem; }
 .settlement-contest p { margin: .3rem 0; }
+
+.draft-fit-badge { color: var(--gold); white-space: nowrap; }
+.draft-fit-reason { display: block; }
+.settlement-finance { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: .65rem; }
+.settlement-finance summary { cursor: pointer; }
+.settlement-finance .muted-copy { margin-top: .55rem; }
