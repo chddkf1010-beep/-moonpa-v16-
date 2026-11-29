@@ -544,17 +544,40 @@ async function management(message = '') {
   if(!showAnnualTrainingDialog())showMonthlySettlement();
 }
 
+
+function monthlyDeltaMarkup(value,unit='',unknown='기록 없음'){
+  if(!Number.isFinite(value))return '<small class="metric-delta metric-unknown">'+escapeText(unknown)+'</small>';
+  const n=Number(value.toFixed(2));
+  return '<small class="metric-delta '+(n>0?'metric-up':n<0?'metric-down':'metric-flat')+'">'+(n>0?'▲ ':n<0?'▼ ':'— ')+number(Math.abs(n))+escapeText(unit)+'</small>';
+}
+function monthlyMemberChange(id){
+  const report=state.week_report;
+  if(!report?.month)return null;
+  const exact=report.metric_changes?.members?.[id];
+  if(exact)return exact;
+  if(report.metric_changes)return null; // Newly joined, no comparable baseline.
+  const old=report.members?.find(f=>f.id===id);
+  return old?{ca:old.ca_change}:null;
+}
+function monthlyChangeCaption(){
+  const r=state.week_report;
+  return r?.month?'최근 확정 월간 운영 변화 · '+r.season+'시즌 '+r.month+'개월차':'월간 운영 변화 · 기록 없음';
+}
+
 function weeklyActions() {
   const action=currentManagementAction();
   const {net}=monthlyOfficeForecast();
   const notices=currentOfficeNotices();
+  const report=state.week_report,changes=report?.metric_changes;
   return `<div class="weekly-actions campaign-hud" aria-label="운영 현황">
     <strong class="hud-month">${state.season}시즌 · ${state.month}개월차</strong>
-    <span class="hud-metric"><small>보유 은자</small><b>${money(state.cash)}</b></span>
-    <span class="hud-metric hud-land"><small>영지</small><b>${(state.world_map??state.zones).filter(z=>z.owner===state.guild).length}곳</b></span>
-    <span class="hud-metric hud-power"><small>문파원 CA 합계</small><b>${number(Math.round(state.roster.reduce((sum,f)=>sum+(Number(f.ca)||0),0)))}</b></span>
+    <span class="hud-metric"><small>보유 은자</small><b>${money(state.cash)}</b>${monthlyDeltaMarkup(report?.month?report.cash_change:null,'냥')}</span>
+    <span class="hud-metric hud-land"><small>영지</small><b>${(state.world_map??state.zones).filter(z=>z.owner===state.guild).length}곳</b>${monthlyDeltaMarkup(report?.month&&report.briefing?report.briefing.territories-report.briefing.territories_before:null,'곳')}</span>
+    <span class="hud-metric hud-power"><small>문파원 CA 합계</small><b>${number(Math.round(state.roster.reduce((sum,f)=>sum+(Number(f.ca)||0),0)*10)/10)}</b>${monthlyDeltaMarkup(changes?.ca)}</span>
+    <span class="hud-metric hud-renown"><small>명성</small><b>${number(state.renown)}</b>${monthlyDeltaMarkup(changes?.renown)}</span>
     <span class="hud-metric hud-rank"><small>리그 순위</small><b>${state.tier}부 ${state.rank}위</b></span>
     ${state.phase==='ready'?`<button type="button" class="hud-metric hud-forecast" data-hud-finance title="수입·지출 계산 근거 보기"><small>이번 달 기본 예상 수지</small><b class="${net<0?'office-risk':'office-gain'}">${signedMoney(net)}</b></button>`:''}
+    <small class="hud-delta-caption">${escapeText(monthlyChangeCaption())}</small>
     <button type="button" id="hud-notices" aria-label="알림함 · 읽지 않음 ${notices.unread}건 · 확인 필요 ${notices.tasks.length}건">알림함${notices.count?' '+notices.count:''}</button>
     ${state.phase==='ready'&&currentTab==='week'?'<button type="button" id="top-practice">모의전</button>':''}
     ${action?`<button class="primary" type="button" id="top-week">${action.label}</button>`:''}</div>`;
@@ -1054,7 +1077,8 @@ function showMember(f, preserveScroll=false) {
   </form>`:''}
   ${!f.notable?`<p class="muted-copy">전설 성장 목표: Lv ${f.level}/10 · 점령전 ${f.legend_progress?.wins||0}/12승 · 적 처치 ${f.legend_progress?.kills||0}/20명</p>`:''}
   ${f.appearance?`<p class="muted-copy">외형: ${escapeText(f.appearance.build)} 체형 · ${escapeText(f.appearance.impression)} 인상 · ${f.appearance.details.map(escapeText).join(' · ')}</p>`:''}
-  <div class="ledger-head"><span>현재 전력 <b>${f.ca}</b></span><span>잠재력 <b>${f.pa}</b></span></div>
+  <div class="ledger-head"><span>현재 전력 <b>${f.ca}</b> ${monthlyDeltaMarkup(monthlyMemberChange(f.id)?.ca)}</span><span>잠재력 <b>${f.pa}</b> ${monthlyDeltaMarkup(monthlyMemberChange(f.id)?.pa)}</span></div>
+  <p class="muted-copy">${escapeText(monthlyChangeCaption())}</p>
   <div class="member-training-focus">
     <label>개인 수련 방향
       <select id="member-focus" aria-label="개인 수련 방향" ${state.phase==='ready'?'':'disabled'}>
@@ -1064,8 +1088,8 @@ function showMember(f, preserveScroll=false) {
     <small class="muted-copy">부문주 추천: ${escapeText(f.training_focus_options.find(o=>o.id===f.training_focus.recommended)?.name||'균형 수련')} · ${escapeText(f.training_focus.recommend_reason)}</small>
     <small class="muted-copy">수련 총량은 그대로 두고 능력치별 배분만 변경합니다. 다음 실제 유료 훈련부터 적용.</small>
   </div>
-  <table><thead><tr><th>능력</th><th>기본</th><th>특성 적용 후</th><th>역할 반영 비율</th><th>수련 배분</th></tr></thead><tbody>
-  ${f.attributes.map(a=>`<tr><th scope="row">${attributes[a.key]}</th><td>${a.base}</td><td>${attributeTraitDisplay(a)}</td><td>${a.weight}%</td><td>${f.training_focus.allocation.find(x=>x.key===a.key)?.share??0}%</td></tr>`).join('')}</tbody></table>
+  <table><thead><tr><th>능력</th><th>기본</th><th>특성 적용 후</th><th>월간 변화</th><th>역할 반영 비율</th><th>수련 배분</th></tr></thead><tbody>
+  ${f.attributes.map(a=>`<tr><th scope="row">${attributes[a.key]}</th><td>${a.base}</td><td>${attributeTraitDisplay(a)}</td><td>${monthlyDeltaMarkup(monthlyMemberChange(f.id)?.attrs?.[a.key])}</td><td>${a.weight}%</td><td>${f.training_focus.allocation.find(x=>x.key===a.key)?.share??0}%</td></tr>`).join('')}</tbody></table>
   ${cultivationDetail(f)}
   </section></div>`;
   const statsPanel=panel().querySelector('.member-profile-stats');
@@ -1339,8 +1363,9 @@ function showOffice() {
   const prior=report?.briefing;
   const delta=(n,unit='')=>Number.isFinite(n)&&n!==0?`<small class="${n>0?'office-gain':'office-risk'}">${n>0?'+':''}${number(n)}${unit}</small>`:'';
   const rankDelta=prior&&prior.tier===prior.tier_before?prior.rank_before-prior.rank:null;
+  const changes=report?.metric_changes;
   const recentDelta=report?.month?`<div class="office-settled-deltas"><small>최근 확정 월간 결산 · ${report.season}시즌 ${report.month}개월차</small>
-    <div><span>자금 ${delta(report.cash_change,'냥')||'변동 없음'}</span><span>영지 ${prior?delta(prior.territories-prior.territories_before,'곳')||'변동 없음':'—'}</span><span>순위 ${rankDelta===null?'부 변경':delta(rankDelta,'계단')||'변동 없음'}</span></div></div>`:'';
+    <div><span>자금 ${delta(report.cash_change,'냥')||'변동 없음'}</span><span>영지 ${prior?delta(prior.territories-prior.territories_before,'곳')||'변동 없음':'—'}</span><span>순위 ${rankDelta===null?'부 변경':delta(rankDelta,'계단')||'변동 없음'}</span><span>CA 합계 ${monthlyDeltaMarkup(changes?.ca)}</span><span>명성 ${monthlyDeltaMarkup(changes?.renown)}</span></div>${changes?`<small>명단 변동 · 합류 ${changes.joined}명 · 이탈 ${changes.left}명 (CA 합계에 포함)</small>`:''}</div>`:'';
   panel().innerHTML=`<div class="office-home">
     <section id="office-priority" class="office-banner office-hq" tabindex="-1">
       <div class="hq-title">${guildBadge(state.guild)}<div><h2>${escapeText(state.guild_name)} 본부</h2>
