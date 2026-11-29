@@ -183,6 +183,13 @@ function monthlySettlementSummary(s) {
     const expiring=(s.roster??[]).filter(f=>f.contract_end<=s.season).length;
     if(s.month>=11&&expiring)warn(`시즌 말 계약 만료 예정 ${expiring}명`,75);
   }
+  if(!s.dead&&!s.contract_review&&n.stage==='week'){
+    // Use the same current-state task model as the next month's office.
+    const tasks=officeActionItems(s,{assignments:{}},0).rows;
+    for(const row of tasks.filter(t=>['받은 이적 제안','진행 중 이적 협상'].includes(t.title))){
+      if(row.tone!=='optional')warn(row.title+' · '+row.detail,75);
+    }
+  }
   const major=!!(land||attack||defenses.size||injuries||receipts.length||next.length||events.some(e=>e.priority>=80));
   return {key:`${s.seed}:${s.guild}:${r.season}:${r.month}:${r.week}:${r.end_week}`,title:`제${r.season}시즌 ${r.month}개월차 ${major?'결산':'종료'}`,major,wins,losses,
     metrics:[
@@ -1104,6 +1111,11 @@ function showOffice() {
   const action=(tab,label)=>`<button type="button" data-office="${tab}">${label}</button>`;
   const unread=marketUI.unreadCount();
   const items=officeActionItems(state,draft,unread);
+  const prior=report?.briefing;
+  const delta=(n,unit='')=>Number.isFinite(n)&&n!==0?`<small class="${n>0?'office-gain':'office-risk'}">${n>0?'+':''}${number(n)}${unit}</small>`:'';
+  const rankDelta=prior&&prior.tier===prior.tier_before?prior.rank_before-prior.rank:null;
+  const recentDelta=report?.month?`<div class="office-settled-deltas"><small>최근 확정 월간 결산 · ${report.season}시즌 ${report.month}개월차</small>
+    <div><span>자금 ${delta(report.cash_change,'냥')||'변동 없음'}</span><span>영지 ${prior?delta(prior.territories-prior.territories_before,'곳')||'변동 없음':'—'}</span><span>순위 ${rankDelta===null?'부 변경':delta(rankDelta,'계단')||'변동 없음'}</span></div></div>`:'';
   panel().innerHTML=`<div class="office-home">
     <section id="office-priority" class="office-banner office-hq" tabindex="-1">
       <div class="hq-title">${guildBadge(state.guild)}<div><h2>${escapeText(state.guild_name)} 본부</h2>
@@ -1112,6 +1124,7 @@ function showOffice() {
       <dl class="hq-metrics"><div><dt>보유 은자</dt><dd>${money(state.cash)}</dd></div>
         <div><dt>이번 달 기본 예상 수지</dt><dd class="${forecast.net<0?'office-risk':'office-gain'}">${signedMoney(forecast.net)}</dd></div>
         <div><dt>진행 상태</dt><dd class="month-check-${priority?.tone??'ready'}">${checks?monthlyCheckStatus(checks.rows).label:state.phase==='report'?'결산 완료':'운영 현황'}</dd></div></dl>
+      ${recentDelta}
       ${checks?`<div class="hq-lineup"><span>수비대 <b>${checks.defenders.length}/8</b></span>
         <span>목표 <b>${selected&&!state.tournament?.window?siteName(selected.id,selected.name):'미지정'}</b></span>
         <span>공격대 <b>${checks.attack.length}/8</b></span></div>`:''}
