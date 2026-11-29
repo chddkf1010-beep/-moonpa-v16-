@@ -130,7 +130,7 @@ function uiStateMessage(kind, title, detail='', action='') {
 
 
 /* Final monthly settlement: presentation only; no simulation mutation. */
-function monthlySettlementSummary(s) {
+function monthlySettlementSummary(s,eventLimit=3) {
   const r=s.week_report,b=r?.briefing;
   if(s.phase!=='report'||!r?.month||!b||s.week_pending||s.group_play||s.battle||s.elite_play)return null;
   const events=[],next=[];
@@ -197,13 +197,98 @@ function monthlySettlementSummary(s) {
       {label:'보유 영지',value:land?`${b.territories_before} → ${b.territories}`:`${b.territories}곳`,kind:land>0?'gain':land<0?'risk':''},
       {label:'금고 잔액',value:`${num(r.cash)}냥`,sub:`${signed(change)}냥`,kind:change>0?'gain':change<0?'risk':''},
       ...(major?[{label:'문파원 성장',value:`${levels}명`,kind:levels?'gain':''}]:[])
-    ],events:events.sort((a,b)=>b.priority-a.priority).slice(0,3),next:next.sort((a,b)=>b.priority-a.priority).slice(0,3)};
+    ],events:events.sort((a,b)=>b.priority-a.priority).slice(0,eventLimit),next:next.sort((a,b)=>b.priority-a.priority).slice(0,3)};
 }
+
+function mergeOfficeNotices(history,seen,reportKey,records,limit=60){
+  if(!reportKey||history.some(n=>n.reportKey===reportKey))return history;
+  const additions=records.map((row,i)=>({...row,id:`${reportKey}:${i}`,reportKey}));
+  return [...additions,...history].slice(0,limit);
+}
+function inboxViewModel(history,read,actions,currentReportKey){
+  const tasks=actions.map((r,i)=>({id:'task:'+i,kind:'task',title:r.title,detail:r.detail,tone:r.tone,tab:r.tab,label:r.label,focus:r.focus,member:r.member,status:'확인 필요'}));
+  const records=history.map(r=>({...r,status:read.has(r.id)?'기록용':'읽지 않음',current:r.reportKey===currentReportKey}));
+  return {tasks,records,unread:records.filter(r=>!read.has(r.id)).length,count:tasks.length+records.filter(r=>!read.has(r.id)).length};
+}
+let officeNoticeHistory=[],officeNoticeRead=new Set(),officeNoticeScope='',officeNoticeFilter='all';
+function resetOfficeNotices(){
+  officeNoticeHistory=[];officeNoticeRead.clear();officeNoticeScope='';officeNoticeFilter='all';
+}
+function currentOfficeNotices(){
+  const scope=state.seed+':'+state.guild;
+  if(officeNoticeScope!==scope){resetOfficeNotices();officeNoticeScope=scope;}
+  const report=state.week_report;
+  // Only finalized monthly reports qualify. A ready campaign retains its last
+  // confirmed report; during combat never treat an intermediate result as final.
+  const summary=report?.month&&['report','ready','fa','draft'].includes(state.phase)&&!state.week_pending&&!state.group_play&&!state.battle&&!state.elite_play
+    ?monthlySettlementSummary({...state,phase:'report'},Infinity):null;
+  const key=summary?.key??null;
+  if(summary){
+    const date=report.season+'시즌 '+report.month+'개월차';
+    const rows=summary.events.map(e=>({kind:'record',title:e.label,detail:date,tone:e.kind==='risk'?'warning':e.kind==='gain'?'gain':'optional'}));
+    rows.push({kind:'record',title:'월간 결산 완료',detail:date+' · '+money(report.cash)+' · '+signedMoney(report.cash_change),tone:'optional'});
+    officeNoticeHistory=mergeOfficeNotices(officeNoticeHistory,officeNoticeRead,key,rows);
+    const active=new Set(officeNoticeHistory.map(n=>n.id));
+    officeNoticeRead=new Set([...officeNoticeRead].filter(id=>active.has(id)));
+  }
+  const actions=officeActionItems(state,draft,marketUI.unreadCount()).rows;
+  return inboxViewModel(officeNoticeHistory,officeNoticeRead,actions,key);
+}
+function refreshOfficeNoticeButton(){
+  const button=screen.querySelector('#hud-notices');
+  if(!button)return;
+  const model=currentOfficeNotices();
+  button.textContent='알림함'+(model.count?' '+model.count:'');
+  button.setAttribute('aria-label','알림함 · 읽지 않음 '+model.unread+'건 · 확인 필요 '+model.tasks.length+'건');
+}
+function openOfficeNotices(){
+  if(busy||document.querySelector('.office-notice-dialog'))return;
+  const dialog=document.createElement('dialog');
+  dialog.className='wood office-notice-dialog';
+  dialog.setAttribute('aria-labelledby','office-notice-title');
+  const dismiss=()=>{dialog.close();dialog.remove();refreshOfficeNoticeButton();};
+  function paint(){
+    const model=currentOfficeNotices();
+    const showTasks=['all','tasks'].includes(officeNoticeFilter);
+    const records=officeNoticeFilter==='unread'?model.records.filter(r=>r.status==='읽지 않음'):model.records;
+    const showRecords=['all','unread','records'].includes(officeNoticeFilter);
+    const filters=[['all','전체'],['tasks','확인 필요'],['unread','읽지 않음'],['records','기록']];
+    const taskRow=r=>`<li class="notice-row notice-${r.tone}"><div><small>확인 필요</small><strong>${escapeText(r.title)}</strong><p>${escapeText(r.detail)}</p></div>
+      <button type="button" data-notice-task="${r.id}" ${state.phase==='ready'?'':'disabled'}>${escapeText(r.label)}</button></li>`;
+    const recordRow=r=>`<li class="notice-row notice-${r.tone}"><div><small>${r.status}</small><strong>${escapeText(r.title)}</strong><p>${escapeText(r.detail)}</p></div><div class="notice-record-actions">
+      ${r.status==='읽지 않음'?'<button type="button" data-notice-read="'+escapeText(r.id)+'">읽음</button>':''}
+      ${r.current?'<button type="button" data-notice-ledger="'+escapeText(r.id)+'">상세 기록</button>':''}</div></li>`;
+    dialog.innerHTML=`<header class="notice-head"><div><h2 id="office-notice-title">통합 알림함</h2><p>읽지 않음 ${model.unread}건 · 확인 필요 ${model.tasks.length}건</p></div><button type="button" data-notice-close autofocus>닫기</button></header>
+      <div class="notice-filters" role="group" aria-label="알림 분류">${filters.map(([key,label])=>`<button type="button" data-notice-filter="${key}" aria-pressed="${officeNoticeFilter===key}">${label}</button>`).join('')}</div>
+      <div class="notice-list">${showTasks?`<h3>현재 처리할 일</h3>${model.tasks.length?`<ul>${model.tasks.map(taskRow).join('')}</ul>`:'<p>확인할 항목이 없습니다.</p>'}`:''}
+      ${showRecords?`<h3>최근 결산 기록</h3>${records.length?`<ul>${records.map(recordRow).join('')}</ul>`:'<p>표시할 기록이 없습니다.</p>'}`:''}</div>
+      <footer class="notice-footer"><small>현재 처리할 일은 해결되면 자동으로 사라집니다. 결산 기록은 이번 플레이 세션에 보관합니다.</small><button type="button" data-notice-read-all ${model.unread?'':'disabled'}>기록 모두 읽음</button></footer>`;
+    refreshOfficeNoticeButton();
+  }
+  dialog.addEventListener('click',event=>{
+    const btn=event.target.closest('button');if(!btn)return;
+    if(btn.hasAttribute('data-notice-close')){dismiss();return;}
+    if(btn.dataset.noticeFilter){officeNoticeFilter=btn.dataset.noticeFilter;paint();return;}
+    if(btn.dataset.noticeRead){officeNoticeRead.add(btn.dataset.noticeRead);paint();return;}
+    if(btn.hasAttribute('data-notice-read-all')){officeNoticeHistory.forEach(r=>officeNoticeRead.add(r.id));paint();return;}
+    if(btn.dataset.noticeLedger){officeNoticeRead.add(btn.dataset.noticeLedger);dismiss();currentTab='ledger';management();window.scrollTo(0,0);return;}
+    if(btn.dataset.noticeTask){
+      const row=currentOfficeNotices().tasks.find(r=>r.id===btn.dataset.noticeTask);
+      if(!row||state.phase!=='ready')return;
+      dismiss();
+      officeActionNavigate({dataset:{officeAction:row.tab,officeFocus:row.focus,officeMember:row.member}});
+    }
+  });
+  dialog.addEventListener('cancel',event=>{event.preventDefault();dismiss();});
+  paint();document.body.append(dialog);dialog.showModal();
+}
+
 let shownMonthlySettlement=null;
 function showMonthlySettlement(){
   const summary=monthlySettlementSummary(state);
   if(!summary||shownMonthlySettlement===summary.key)return false;
   shownMonthlySettlement=summary.key;
+  currentOfficeNotices();
   const review=!!state.contract_review,dead=!!state.dead,seasonClosed=state.week_report.season!==state.season;
   const dialog=document.createElement('dialog');
   dialog.className='wood monthly-settlement-modal';
@@ -278,6 +363,7 @@ async function management(message = '') {
       window.scrollTo(0,0);
     }
   });
+  screen.querySelector('#hud-notices')?.addEventListener('click',openOfficeNotices);
   screen.querySelector('[data-hud-finance]')?.addEventListener('click',()=>{
     if(busy)return;
     if(currentTab!=='office'){currentTab='office';management();}
@@ -331,6 +417,7 @@ async function management(message = '') {
 function weeklyActions() {
   const action=currentManagementAction();
   const {net}=monthlyOfficeForecast();
+  const notices=currentOfficeNotices();
   return `<div class="weekly-actions campaign-hud" aria-label="운영 현황">
     <strong class="hud-month">${state.season}시즌 · ${state.month}개월차</strong>
     <span class="hud-metric"><small>보유 은자</small><b>${money(state.cash)}</b></span>
@@ -338,6 +425,7 @@ function weeklyActions() {
     <span class="hud-metric hud-power"><small>문파원 CA 합계</small><b>${number(Math.round(state.roster.reduce((sum,f)=>sum+(Number(f.ca)||0),0)))}</b></span>
     <span class="hud-metric hud-rank"><small>리그 순위</small><b>${state.tier}부 ${state.rank}위</b></span>
     ${state.phase==='ready'?`<button type="button" class="hud-metric hud-forecast" data-hud-finance title="수입·지출 계산 근거 보기"><small>이번 달 기본 예상 수지</small><b class="${net<0?'office-risk':'office-gain'}">${signedMoney(net)}</b></button>`:''}
+    <button type="button" id="hud-notices" aria-label="알림함 · 읽지 않음 ${notices.unread}건 · 확인 필요 ${notices.tasks.length}건">알림함${notices.count?' '+notices.count:''}</button>
     ${state.phase==='ready'&&currentTab==='week'?'<button type="button" id="top-practice">모의전</button>':''}
     ${action?`<button class="primary" type="button" id="top-week">${action.label}</button>`:''}</div>`;
 }
