@@ -366,3 +366,11 @@
 .annual-growth-detail summary { cursor:pointer; color:#ebcf95; }
 .annual-growth-detail table { font-size:.8rem; }
 .annual-growth-line { margin:.75rem 0; color:#e2cd9f; }
+
+/* Last completed monthly period, not a live change counter. */
+.metric-delta{display:inline-block;font-size:.76rem;font-weight:600;white-space:nowrap;font-variant-numeric:tabular-nums}
+.metric-up{color:#8fbd9a}.metric-down{color:#e6a094}.metric-flat,.metric-unknown{color:#b4b7ae;font-weight:400}
+.hud-delta-caption{font-size:.7rem;color:#c3c8bc;flex-basis:100%;order:9}
+.hud-metric .metric-delta{font-size:.69rem}
+.roster-power .metric-delta{margin-top:2px}
+@media(max-width:640px){.campaign-hud .hud-renown{display:none}.hud-delta-caption{font-size:.65rem}}
