@@ -483,6 +483,7 @@ def load_save(envelope):
         if not hasattr(game.world,'player_journal'):
             from moonpa_player_ledger import start
             start(game.world,game.guild,game.season,game.week,'migration')
+        game.resume_month_defenses()
         return game
     except SaveError:
         raise

@@ -183,16 +183,10 @@ function advancePhase() {
 const DRAFT_ROLE_NAMES=['수호','무인','사수','주술','치유','암살'];
 let draftRole='all',draftNeedOnly=false,draftScope='';
 
-/* The draft screen diagnoses the same top-8 lineup the market uses, so a new
-   season starts from the roles the actual battle formation is missing. */
-function draftRoleNeeds(roster) {
-  const top=[...(roster||[])].sort((a,b)=>(b.ca??0)-(a.ca??0)).slice(0,8);
-  const counts=DRAFT_ROLE_NAMES.map((_,role)=>top.filter(f=>f.role_id===role).length);
-  const needs=[0,1,2,3,4,5].map(role=>counts[role]===0?[5,4,4,3,5,3][role]:
-    counts[role]===1?[3,2,2,1,2,1][role]:0);
-  return {counts,needs,size:top.length,
-    missing:DRAFT_ROLE_NAMES.filter((_,role)=>counts[role]===0),
-    short:DRAFT_ROLE_NAMES.filter((_,role)=>needs[role]>0)};
+function draftRoleNeeds(lineup) {
+  const counts=DRAFT_ROLE_NAMES.map((_,role)=>lineup.role_counts[role]);
+  const needs=DRAFT_ROLE_NAMES.map((_,role)=>lineup.size===8?lineup.role_needs[role]:0);
+  return {counts,needs,short:DRAFT_ROLE_NAMES.filter((_,role)=>needs[role]>0)};
 }
 
 function draftFilterCandidates(candidates,role,needOnly,needs) {
@@ -245,7 +239,9 @@ function showOpening() {
   }
   const draft=state.draft;
   if(draftScope!==String(state.season)){draftScope=String(state.season);draftRole='all';draftNeedOnly=false;}
-  const {counts,needs,short,size}=draftRoleNeeds(state.roster);
+  const {counts,needs,short}=draftRoleNeeds(draft.lineup);
+  const hasLineup=draft.lineup.size===8;
+  if(!hasLineup)draftNeedOnly=false;
   const sorted=sortMembers('draft',draftFilterCandidates(draft.candidates,draftRole,draftNeedOnly,needs),'pa');
   const roleCount=role=>draft.candidates.filter(f=>f.role_id===role).length;
   screen.innerHTML=`${stats()}<section class="wood"><h2>신인 드래프트 · ${draft.round}/5라운드</h2>
@@ -253,13 +249,14 @@ function showOpening() {
     <p class="muted-copy">이번 시즌 계약 · 계약금 없음. 다른 문파도 순서대로 지명해.</p>
     ${draft.picks.length?`<p>지명 완료 · ${draft.picks.map(escapeText).join(', ')}</p>`:''}
     <div class="draft-needs" role="status">
-      <strong>주력 ${size}인 진단</strong>
-      <span>${DRAFT_ROLE_NAMES.map((name,role)=>`${name} ${counts[role]}`).join(' · ')}</span>
-      ${short.length?`<span class="draft-needs-gap">부족 · ${short.join(', ')}</span>`:
-        '<span class="draft-needs-ok">주요 역할 고루 확보</span>'}
+      <strong>주력 8인 진단</strong>
+      ${hasLineup?`<span class="muted-copy">${escapeText(draft.lineup.source)}</span>
+        <span>${DRAFT_ROLE_NAMES.map((name,role)=>`${name} ${counts[role]}`).join(' · ')}</span>
+        ${short.length?`<span class="draft-needs-gap">보강 후보 · ${short.join(', ')}</span>`:''}`:
+        '<span>출전 가능한 문파원이 8명 이상이면 편성 진단을 표시합니다.</span>'}
     </div>
     <div class="controls"><button id="draft-pass">이번 순번 넘기기</button>
-      <button type="button" id="draft-need-only" aria-pressed="${draftNeedOnly}">부족 역할만 보기</button></div>
+      <button type="button" id="draft-need-only" aria-pressed="${draftNeedOnly}" ${hasLineup?'':'disabled'}>보강 역할만 보기</button></div>
     ${memberSortControl('draft',draftSorts,'pa')}
     <div class="market-filter-chips draft-role-chips" role="group" aria-label="신인 역할 필터">
       ${[['all','전체',draft.candidates.length],...DRAFT_ROLE_NAMES.map((name,role)=>[String(role),name,roleCount(role)])]
@@ -1031,7 +1028,7 @@ function showWeek() {
       <p>상대 전술: <strong>${escapeText(z.tactic.name)}</strong> · ${escapeText(z.tactic.description)}</p>
       <p>예상 수비 편성: ${(z.group_defenders??z.enemy_lineup).map(f=>`${escapeText(f.name)}(${escapeText(f.role)}·${escapeText(f.row)}${f.ca===null?'':`·CA ${f.ca}`}${f.notable?`·${f.notable.rarity==='legend'?'전설':'네임드'} ${escapeText(f.notable.skill)}`:''})`).join(' / ')}</p>
       <p>${owned?'편성한 수비대가 이 거점을 방어합니다.':z.selectable?
-        '클릭하면 공격 목표로 선택 · 점령 시 리그 +4점과 구역 수입'+(replace?' · 정원에 도달해 기존 최저 가치 구역 반환':''):
+        '클릭하면 공격 목표로 선택 · 점령 시 리그 +4점과 구역 수입'+(replace?' · 보유 한도에서 승리하면 기존 거점을 교체하거나 새 거점을 포기할 수 있습니다.':''):
         '보호 중 · 현재 공격 불가'}</p>`;
   };
   for(const tile of tiles){

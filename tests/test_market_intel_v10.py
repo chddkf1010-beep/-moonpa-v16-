@@ -118,6 +118,22 @@ class MarketIntelV10Tests(unittest.TestCase):
         self.assertIsNone(info['delta'])
         self.assertIsNone(info['replacement'])
 
+    def test_draft_uses_the_same_available_lineup_as_market(self):
+        from moonpa_market_intel import team_snapshot
+
+        game=Campaign(23,interactive=True)
+        game.found_sect('청명검문','balanced')
+        strongest=max(game.guild.fighters,key=lambda f:f.ca)
+        strongest.injured=2
+        team=team_snapshot(game)
+        self.assertNotIn(strongest.fid,{member['id'] for member in team['members']})
+        draft=game.overview()['draft']['lineup']
+        self.assertEqual(draft,dict(size=8,source=team['source'],
+                                    role_counts=team['role_counts'],role_needs=team['role_needs']))
+        for fighter in game.guild.fighters:
+            fighter.injured=2
+        self.assertEqual(game.draft_view()['lineup']['size'],0)
+
     def test_roster_role_gap_is_based_on_playing_eight_not_full_roster(self):
         g=self.g
         m=g.free_agents()

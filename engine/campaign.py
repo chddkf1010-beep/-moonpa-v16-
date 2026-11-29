@@ -1065,7 +1065,10 @@ class Campaign:
             self.draft_picks.append(f.name)
 
     def draft_view(self):
-        return dict(round=self.draft_round, position=self.draft_cursor+1, picks=self.draft_picks,
+        team = market_intel.team_snapshot(self)
+        lineup = dict(size=len(team['members']), source=team['source'],
+                      role_counts=team['role_counts'], role_needs=team['role_needs'])
+        return dict(lineup=lineup, round=self.draft_round, position=self.draft_cursor+1, picks=self.draft_picks,
                     roster_full=len(self.guild.fighters)>=economy.MAX_ROSTER,
                     candidates=[dict(id=f.fid,name=f.name,role=ROLES[f.role],role_id=f.role,
                                      portrait=portrait_asset(f),age=f.age,ca=round(f.ca,1),
@@ -1571,9 +1574,56 @@ class Campaign:
                 self.week_report=summarize(run['reports'],run['month'],last_week)
                 self.month_run=None
                 return
+            self.protect_month_defenses()
             self.advance_phase('report')
             self.submit_week(self.season,self.week,self.repeat_monthly_assignment(run),
                              auto_errands=run['orders'] is None,manual_defense=True)
+
+    def protect_month_defenses(self):
+        run = self.month_run
+        defended = {row['zone'] for report in run['reports']
+                    for row in report['briefing']['defenses']}
+        # Keep the normal two-week protection if it goes past this month.
+        until = self.clock + run['end_week'] - self.week + 1
+        for zid in defended:
+            zone = self.world.zones[zid]
+            zone.protected_until = max(zone.protected_until, until)
+        return defended
+
+    def resume_month_defenses(self):
+        group, plan = self.group_play, self.pending_week
+        if not (self.month_run and group and plan and
+                (group['kind']=='defense' or group.get('defenseQualifier'))):
+            return
+        setup = plan['defense_setup']
+        if 'targets' not in setup:
+            return
+        replays = plan.get('defense_replays', [])
+        done = len(replays)
+        defended = self.protect_month_defenses()
+        completed = setup['targets'][:done]
+        pending = setup['targets'][done:]
+        kept = [target for target in pending if target[1] not in defended]
+        if len(kept)==len(pending):
+            return
+        removed = {zid for _,zid in pending if zid in defended}
+        setup['targets'] = completed + kept
+        setup['order'] = [entry for entry in setup['order'] if entry[2] not in removed]
+        for zid in removed:
+            setup.get('qualifiers', {}).pop(zid, None)
+            setup.get('contenders', {}).pop(zid, None)
+        if group['zone'] not in removed:
+            if group['kind']=='defense':
+                group['defenseTotal'] = len(setup['targets'])
+            return
+        if kept:
+            offense = self.group_replay(plan.get('offense_replay'))
+            self.start_defense(plan, kept[0], set(offense.units) if offense else set())
+            return
+        self.settle_group_week(plan)
+        if self.group_play is group:
+            self.group_play = None
+        self.continue_month()
 
     def submit_week(self, season, week, assignment, *, auto_errands=False, manual_defense=False):
         """Validate a week, then settle it or lock it until its tactical battle ends."""
@@ -2110,7 +2160,7 @@ class Campaign:
             contests = [(attacker,zid,self.group_replay(result))
                         for (attacker,zid),result in zip(targets,replays) if result is not None]
         conquest=plan.get('conquest') if plan else None
-        frozen=defense['ai'] if contests else plan.get('campaign_ai') if plan else None
+        frozen=defense['ai'] if defense else plan.get('campaign_ai') if plan else None
         plans=dict(frozen) if frozen is not None else {
             g.gid:economy.prep_plan(w,g,week) for g in w.guilds.values()
             if g is not self.guild or plan is None}
@@ -2147,12 +2197,12 @@ class Campaign:
         plans[self.guild.gid]['attack'] = []
         if zone is not None and zone.owner is not None:
             plans[zone.owner]['defend'] = []
-        order=defense['order'] if contests else plan.get('campaign_order') if plan else None
+        order=defense['order'] if defense else plan.get('campaign_order') if plan else None
         if conquest and order is not None:
             # Losing challengers cannot subsequently attack the same site off-screen.
             order=[entry for entry in order if entry[2]!=conquest['zone']
                    or (ai_final and entry[1]==conquest['champion'])]
-        if not cup and plan and plan.get('group_mode') and (plan['defend'] or self.month_run or plan.get('manual_defense')) and not contests:
+        if not cup and plan and plan.get('group_mode') and (plan['defend'] or self.month_run or plan.get('manual_defense')) and defense is None:
             order = self.open_defense(plan,plans,ids,order)
             if 'defense_setup' in plan:
                 return None
