@@ -17,7 +17,7 @@ import re
 import zlib
 
 from campaign import Campaign
-from moonpa_month import MONTH_ENDS, month_number
+from moonpa_month import MONTH_ENDS, month_number, valid_metric_snapshot
 from combat import Battle, Unit
 import moonpa_notables as notables
 from moonpa_world_v15 import Fighter, Guild, Zone, expand_sites
@@ -354,7 +354,8 @@ def _validate(game):
     run=game.month_run
     if run is not None:
         keys={'season','start_week','month','end_week','reports','defense','rest','training','orders','group_mode'}
-        if (type(run) is not dict or set(run)!=keys or game.phase not in ('elite','group','ready','report')
+        if (type(run) is not dict or not keys <= set(run) or set(run)-keys-{'metrics_before'}
+                or ('metrics_before' in run and not valid_metric_snapshot(run['metrics_before'])) or game.phase not in ('elite','group','ready','report')
                 or run['season']!=game.season or type(run['start_week']) is not int
                 or not 1<=run['start_week']<=game.week
                 or run['month']!=month_number(run['start_week'])
