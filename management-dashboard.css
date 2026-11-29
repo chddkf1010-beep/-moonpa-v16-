@@ -327,3 +327,27 @@
 .roster-select{width:18px;height:18px;flex-shrink:0;accent-color:#b3c8a8;margin:0 3px 0 0}
 .roster-rich-row:has(.roster-select:checked){background:#809d7722}
 @media(max-width:640px){.roster-batch{padding:9px}.roster-batch .controls button{flex:1 1 auto}.roster-batch .controls label{flex-basis:100%}}
+
+/* Unified operating inbox */
+.office-notice-dialog{box-sizing:border-box;width:min(92vw,580px);max-height:88vh;overflow:auto;padding:18px;border:1px solid #8a947e;border-radius:12px;background:#252f28;color:#e8e8dc}
+.office-notice-dialog::backdrop{background:#111610c9}
+.office-notice-dialog .notice-head{display:flex;position:static;justify-content:space-between;align-items:center;gap:12px;background:none;padding:0;border:0}
+.office-notice-dialog .notice-head h2{margin:0 0 5px;font-size:1.25rem}
+.office-notice-dialog .notice-head p{margin:0;font-size:.85rem;color:#c5cbbc}
+.notice-filters{display:flex;flex-wrap:wrap;gap:6px;margin:14px 0}
+.notice-filters button[aria-pressed=true]{background:#536b53;color:#fff;border-color:#a0b79a}
+.notice-list h3{margin:15px 0 6px;font-size:1rem}
+.notice-list ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.notice-row{display:flex;justify-content:space-between;align-items:center;gap:10px;border-left:3px solid #899689;background:#ffffff06;padding:9px;border-radius:5px}
+.notice-row>div:first-child{min-width:0;overflow-wrap:anywhere;display:grid;gap:3px}
+.notice-row small,.notice-row p{margin:0;font-size:.8rem;color:#b9c3b4}
+.notice-row strong{font-size:.95rem}
+.notice-row.notice-gain{border-left-color:#a6cbb2}
+.notice-row.notice-warning{border-left-color:#e4ba77}
+.notice-row.notice-urgent{border-left-color:#f0a197}
+.notice-row button{flex-shrink:0;font-size:.8rem}
+.notice-record-actions{display:flex;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.office-notice-dialog .notice-footer{position:static;background:none;border:0;padding:12px 0 0;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.notice-footer small{font-size:.75rem;color:#bac2b3}
+#hud-notices{white-space:nowrap;font-size:.83rem}
+@media(max-width:640px){.office-notice-dialog{padding:12px}.notice-row{gap:6px}.notice-row button{padding:6px 8px}}
