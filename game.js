@@ -530,6 +530,7 @@ async function playActions(b, from, token) {
   if (valid()) render();
 }
 function applyLoadedGame(loaded) {
+  resetManagementViews();prebattleUI.reset();marketUI.resetNavigation();growthUI.reset();martialUI.resetNavigation();
   rosterUI.reset(); // Do not carry selection or filters into a different save.
   resetOfficeNotices(); // Prevent notices from leaking between loaded saves.
   shownMonthlySettlement=null; // A loaded save may contain an unacknowledged settlement.
