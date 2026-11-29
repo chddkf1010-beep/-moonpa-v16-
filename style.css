@@ -157,6 +157,7 @@ dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px}dt,dd{margin
 .week-top { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.25fr); gap:1rem; align-items:start; margin-bottom:1rem; }
 .week-top [hidden] { display:none!important; }
 .week-top .mission-board-grid { max-height:18rem; overflow:auto; }
+.zone-map { margin-top:14px; }
 .zone-land { display:grid; grid-template-columns:repeat(auto-fit,minmax(6rem,1fr)); gap:.35rem; padding:.6rem; border:1px solid #675c40; border-radius:1rem; background:radial-gradient(ellipse at 25% 20%,#46503b,#272b24 68%); }
 .zone-land button { display:grid; min-width:0; text-align:left; gap:.15rem; border-width:2px; }
 .zone-land button small { overflow-wrap:anywhere; }
@@ -314,3 +315,14 @@ dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px}dt,dd{margin
 .zone-land button strong { overflow-wrap:anywhere; }
 /* Member stat increase after a fighter's innate trait applies. */
 .trait-bonus{color:#9dd5ac;font-weight:650;white-space:nowrap;font-size:.9em}
+/* Draft scouting: top-8 role diagnosis and role filters. */
+.draft-needs{display:flex;flex-wrap:wrap;gap:6px 16px;align-items:baseline;margin:12px 0;
+  padding:10px 12px;border:1px solid var(--line);border-radius:6px;background:#1d231e}
+.draft-needs strong{color:var(--gold);font-size:.95em}
+.draft-needs span{color:#c9d3c6;font-size:.92em}
+.draft-needs-gap{color:#ffbf94;font-weight:700}
+.draft-needs-ok{color:#a9d2a4}
+.draft-role-chips{margin:4px 0 12px}
+.draft-role-chips button small{opacity:.72;margin-left:2px}
+.draft-empty{margin:16px 0 4px}
+#draft-need-only[aria-pressed="true"]{border-color:#cfad6c;background:#63502f;color:#ffe2ac}

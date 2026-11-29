@@ -180,6 +180,27 @@ function advancePhase() {
   request('advance_phase',{phase:state.phase});
 }
 
+const DRAFT_ROLE_NAMES=['수호','무인','사수','주술','치유','암살'];
+let draftRole='all',draftNeedOnly=false,draftScope='';
+
+/* The draft screen diagnoses the same top-8 lineup the market uses, so a new
+   season starts from the roles the actual battle formation is missing. */
+function draftRoleNeeds(roster) {
+  const top=[...(roster||[])].sort((a,b)=>(b.ca??0)-(a.ca??0)).slice(0,8);
+  const counts=DRAFT_ROLE_NAMES.map((_,role)=>top.filter(f=>f.role_id===role).length);
+  const needs=[0,1,2,3,4,5].map(role=>counts[role]===0?[5,4,4,3,5,3][role]:
+    counts[role]===1?[3,2,2,1,2,1][role]:0);
+  return {counts,needs,size:top.length,
+    missing:DRAFT_ROLE_NAMES.filter((_,role)=>counts[role]===0),
+    short:DRAFT_ROLE_NAMES.filter((_,role)=>needs[role]>0)};
+}
+
+function draftFilterCandidates(candidates,role,needOnly,needs) {
+  return candidates.filter(f=>(role==='all'||f.role_id===Number(role))&&
+      (!needOnly||(needs[f.role_id]||0)>0))
+    .map(f=>({...f,need:needs[f.role_id]||0}));
+}
+
 function showOpening() {
   document.querySelector('#phase').textContent=state.phase==='tutorial'?'문파 창설':'신인 드래프트';
 
@@ -223,18 +244,38 @@ function showOpening() {
     return;
   }
   const draft=state.draft;
-  const sorted=sortMembers('draft',draft.candidates,'pa');
+  if(draftScope!==String(state.season)){draftScope=String(state.season);draftRole='all';draftNeedOnly=false;}
+  const {counts,needs,short,size}=draftRoleNeeds(state.roster);
+  const sorted=sortMembers('draft',draftFilterCandidates(draft.candidates,draftRole,draftNeedOnly,needs),'pa');
+  const roleCount=role=>draft.candidates.filter(f=>f.role_id===role).length;
   screen.innerHTML=`${stats()}<section class="wood"><h2>신인 드래프트 · ${draft.round}/5라운드</h2>
     <p>라운드 ${draft.position}번째 순번 · 지명 ${draft.picks.length}/5명</p>
     <p class="muted-copy">이번 시즌 계약 · 계약금 없음. 다른 문파도 순서대로 지명해.</p>
     ${draft.picks.length?`<p>지명 완료 · ${draft.picks.map(escapeText).join(', ')}</p>`:''}
-    <div class="controls"><button id="draft-pass">이번 순번 넘기기</button></div>
-    ${memberSortControl('draft',candidateSorts,'pa')}
-    <div class="table-scroll"><table><thead><tr><th>신인</th><th>역할</th><th>나이</th><th>전력 / 잠재력</th><th>주급</th><th>선택</th></tr></thead><tbody>
+    <div class="draft-needs" role="status">
+      <strong>주력 ${size}인 진단</strong>
+      <span>${DRAFT_ROLE_NAMES.map((name,role)=>`${name} ${counts[role]}`).join(' · ')}</span>
+      ${short.length?`<span class="draft-needs-gap">부족 · ${short.join(', ')}</span>`:
+        '<span class="draft-needs-ok">주요 역할 고루 확보</span>'}
+    </div>
+    <div class="controls"><button id="draft-pass">이번 순번 넘기기</button>
+      <button type="button" id="draft-need-only" aria-pressed="${draftNeedOnly}">부족 역할만 보기</button></div>
+    ${memberSortControl('draft',draftSorts,'pa')}
+    <div class="market-filter-chips draft-role-chips" role="group" aria-label="신인 역할 필터">
+      ${[['all','전체',draft.candidates.length],...DRAFT_ROLE_NAMES.map((name,role)=>[String(role),name,roleCount(role)])]
+        .map(([value,label,count])=>`<button type="button" data-draft-role="${value}" aria-pressed="${draftRole===value}">${label} <small>${count}</small></button>`).join('')}
+    </div>
+    ${sorted.length?`<div class="table-scroll"><table><thead><tr><th>신인</th><th>역할</th><th>나이</th><th>전력 / 잠재력</th><th>주급</th><th>선택</th></tr></thead><tbody>
     ${sorted.map(f=>`<tr><th><span class="member-face">${portrait(f)}</span>${escapeText(f.name)}</th><td>${f.role}</td><td>${f.age}</td><td>${f.ca} / ${f.pa}</td><td>${money(f.wage)}</td>
-    <td><button data-pick="${f.id}" ${draft.roster_full?'disabled':''}>지명</button></td></tr>`).join('')}</tbody></table></div></section>`;
+    <td><button data-pick="${f.id}" ${draft.roster_full?'disabled':''}>지명</button></td></tr>`).join('')}</tbody></table></div>`:
+    '<p class="muted-copy draft-empty">조건에 맞는 신인 후보가 없습니다. 역할 필터를 바꿔 보세요.</p>'}</section>`;
   bindSort(screen,'draft',showOpening);
   bindPortraits();
+  const redraw=()=>{const y=window.scrollY;showOpening();window.scrollTo(0,y);};
+  screen.querySelectorAll('[data-draft-role]').forEach(button=>button.onclick=()=>{
+    draftRole=button.dataset.draftRole;redraw();
+  });
+  screen.querySelector('#draft-need-only').onclick=()=>{draftNeedOnly=!draftNeedOnly;redraw();};
   const pick=id=>request('draft_pick',{season:state.season,round:draft.round,id});
   screen.querySelector('#draft-pass').onclick=()=>pick(null);
   screen.querySelectorAll('[data-pick]').forEach(button=>button.onclick=()=>pick(Number(button.dataset.pick)));
@@ -304,6 +345,7 @@ function showFacilities() {
   });
 }
 const candidateSorts={name:'이름',role:'역할',ca:'현재 전력',pa:'잠재력',age:'나이',wage:'주급'};
+const draftSorts={...candidateSorts,need:'주력 8인 부족 역할'};
 const rosterSorts={...candidateSorts,lv:'레벨',contract_end:'계약 만료'};
 const publicRosterSorts={name:'이름',role:'역할',ca:'현재 전력',age:'나이',level:'레벨',wage:'주급',contract_end:'계약 만료'};
 const memberOrders=new Map();
@@ -379,7 +421,7 @@ function zoneMap() {
       return `<button type="button" title="${siteTargetLabel(z)}" data-zone-tile="${z.id}" class="${owned?'owned':z.selectable?'open':'protected'}" aria-pressed="${selected}">
         <strong>${owned?'●':z.selectable?'◆':'■'} ${z.tier}부 · ${siteName(z.id,z.name)}</strong><small>${escapeText(z.owner_name)}</small><small>평균 전력 ${powerLabel(z.defense_power)}</small></button>`;
     }).join('')}</div>
-    <div id="zone-detail" class="zone-detail" aria-live="polite">구역에 커서를 올리거나 선택하면 소유 문파와 수입을 볼 수 있어.</div>
+    <div id="zone-detail" class="zone-detail" aria-live="polite">구역에 커서를 올리면 소유 문파·수입·수비 편성을 볼 수 있습니다. 공격 가능한 구역을 클릭하면 점령 목표로 지정됩니다.</div>
   </section>`;
 }
 
@@ -798,24 +840,25 @@ function showWeek() {
   draft.longApproaches ??={1:'balanced',2:'balanced'};
   draft.longActions ??={};
   const longFor=slot=>longOffers.find(x=>x.id===draft.longChoices[slot]);
-  panel().innerHTML=`<div class="week-top">${zoneMap()}
-    <section class="wood" style="display:none" aria-hidden="true"><h3>과거 원정·정예 임무</h3><nav class="inline-controls" aria-label="임무 유형">
-      <button type="button" data-job="long-board">장기 원정</button>
-      <button type="button" data-job="elite-board">정예 임무</button></nav>
-      <div id="long-board" hidden></div><div id="elite-board" hidden></div>
-    </section></div><div class="management-grid"><section class="wood"><h2>이번 달 배치</h2>
+  panel().innerHTML=`<div class="management-grid"><section class="wood"><h2>이번 달 배치</h2>
     ${state.month===12?'<p><strong>시즌 무투대회</strong> · 49주 8강 / 50주 4강 / 51주 결승. 대회 기간 신규 점령전은 중지되며 출전 가능한 상위 전력 8명을 기본 편성합니다.</p>':''}
     <p class="muted-copy">이번 달 남은 ${state.month_weeks}주를 진행합니다. 전투·휴식에 배정하지 않은 가용 인원은 자동 수련합니다. 기본 운영수입은 파견 없이 지급됩니다.</p>
     ${memberSortControl('roster',rosterSorts)}${rosterTable(true)}</section>
     <aside class="wood side-board"><h2>월간 계획</h2><div id="staffing"></div>
-    <section class="budget-preview" id="week-budget" aria-live="polite"></section>
     <h3>수비대 · 보유 거점 전체</h3>
     <div id="defense-status"></div><button id="defense-recommend" type="button" ${owned.length?'':'disabled'}>수비대 추천 · 8명</button>
     <label class="field">점령 목표<select id="target-zone" ${cupWindow?'disabled':''}><option value="">구역 선택</option>
     ${zones.map(z=>`<option value="${z.id}" ${draft.zone===z.id?'selected':''}>${siteTargetLabel(z)}</option>`).join('')}</select></label>
     <div id="lineup"></div><div class="controls"><button id="recommend" type="button" ${cupWindow?'disabled':''}>공격대 추천 · 8명</button></div>
+    <section class="budget-preview" id="week-budget" aria-live="polite"></section>
     <hr><h3>보유 구역</h3>${state.zones.filter(z=>z.owner===state.guild).map(z=>`<p>${siteName(z.id,z.name)} · 주 ${money(z.value)} 기준</p>`).join('')||'<p>보유 구역 없음</p>'}
-    </aside></div>`;
+    </aside></div>
+    ${zoneMap()}
+    <section class="wood" style="display:none" aria-hidden="true"><h3>과거 원정·정예 임무</h3><nav class="inline-controls" aria-label="임무 유형">
+      <button type="button" data-job="long-board">장기 원정</button>
+      <button type="button" data-job="elite-board">정예 임무</button></nav>
+      <div id="long-board" hidden></div><div id="elite-board" hidden></div>
+    </section>`;
   const longBoard=panel().querySelector('#long-board');
   const longHeading=document.createElement('h3');
   longHeading.textContent='장기 임무 · 2~4주 원정';
@@ -1000,6 +1043,7 @@ function showWeek() {
       panel().querySelector('#target-zone').value=z.id;
       draft.zone=z.id;
       update();
+      panel().querySelector('#target-zone')?.scrollIntoView({block:'center'});
     };
   }
   const selectedZone=state.zones.find(z=>z.id===draft.zone);
@@ -1144,6 +1188,8 @@ function weeklyBriefing(report) {
   const newInjuries=report.new_injuries??report.members.filter(member=>!member.injured_before&&member.injured).length;
   const completed=(report.missions?.length||0)+(report.elite_missions?.length||0);
   const fortunes=report.elite_missions?.filter(item=>item.kiyun).length||0;
+  const battle=report.battle&&!report.battle.practice?report.battle:null;
+  const battleInjured=battle?(battle.participants||[]).filter(p=>p.side===0&&p.injured>0):[];
   return `<section class="wood weekly-brief">
     <h2>${report.season}시즌 ${report.month?`${report.month}개월차 월간 보고 · ${report.week}~${report.end_week}주`:`${report.week}주 보고`}</h2>
     <div class="weekly-brief-grid">
@@ -1151,6 +1197,7 @@ function weeklyBriefing(report) {
         <li>순위 <strong>${brief.tier_before}부 ${brief.rank_before}위 → ${brief.tier}부 ${brief.rank}위</strong></li>
         <li>보유 구역 ${brief.territories_before}개 → <strong>${brief.territories}개</strong> · 재정 ${signed(report.cash_change)}</li>
         <li>레벨 상승 ${leveled}명 · 신규 부상 ${newInjuries}명</li>
+        ${battle?`<li>${siteName(battle.zone,battle.zone_name)} 점령전 · <strong class="${battle.success?'office-gain':'office-risk'}">${battle.success?'승리':'패배'}</strong>${battleInjured.length?` · 부상 ${battleInjured.map(p=>escapeText(p.name)).join(', ')}`:' · 부상 없음'}</li>`:''}
         ${brief.defense_plan?`<li>${brief.defense_plan.all_zones?'보유 거점 통합 수비대':siteName(brief.defense_plan.zone)+' 방어 배치'} · ${brief.defense_plan.members.map(escapeText).join(', ')}</li>`:''}
         ${(report.conquest_duels??[]).map(duel=>`<li>점령지 쟁탈전 · ${escapeText(duel.sides.join(' / '))} · ${escapeText(duel.winner)} 진출</li>`).join('')}
         ${(report.tournament_matches??[]).filter(r=>r.sides.includes(state.guild)).map(r=>`<li>무투대회 ${r.week}주 · ${r.names.map(escapeText).join(' vs ')} · ${r.winner===state.guild?'승리 (+100점)':'탈락'}</li>`).join('')}
