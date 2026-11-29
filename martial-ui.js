@@ -156,10 +156,16 @@ const martialUI = (() => {
     return '즉시';
   }
 
+  const navigationMemory=new Map();
   function mount(root, initial, options) {
-    let fighter=initial, loadout=[...fighter.equipped], slot=null;
-    let family='all', filter='all', message='';
-    const details=new Set();
+    const scope=state.seed+':'+state.guild+':'+state.season+':'+state.week;
+    const saved=navigationMemory.get(initial.id);
+    const base=JSON.stringify(initial.equipped);
+    const compatible=saved?.scope===scope&&saved.base===base&&saved.loadout.every(id=>initial.skills.some(sk=>sk.id===id));
+    let fighter=initial,loadout=compatible?[...saved.loadout]:[...fighter.equipped],slot=compatible?saved.slot:null;
+    let family=saved?.family??'all',filter=saved?.filter??'all',message='';
+    const details=new Set(saved?.details??[]);
+    const rememberNavigation=()=>navigationMemory.set(fighter.id,{scope,base:JSON.stringify(fighter.equipped),loadout:[...loadout],slot,family,filter,details:[...details]});
     const get=id=>fighter.skills.find(skill=>skill.id===id);
     const persisted=()=>JSON.stringify(fighter.equipped)===JSON.stringify(loadout);
     const canWrite=()=>!options.locked;
@@ -208,6 +214,7 @@ const martialUI = (() => {
     }
 
     function paint(focusKey, preservePosition=false) {
+      rememberNavigation();
       const anchor=preservePosition?findFocus(focusKey):null;
       const previousTop=anchor?.getBoundingClientRect().top;
       const rows=sortedSkills(fighter.skills.filter(skill=>family==='all'||familyOf(skill)===family),
@@ -268,6 +275,7 @@ const martialUI = (() => {
       if(previousTop!=null&&restore)window.scrollBy(0,restore.getBoundingClientRect().top-previousTop);
     }
 
+    root.addEventListener('toggle',event=>{const node=event.target;if(node.matches?.('[data-martial-detail]')){if(node.open)details.add(node.dataset.martialDetail);else details.delete(node.dataset.martialDetail);rememberNavigation();}},true);
     root.onclick=event=>{
       const filterButton=event.target.closest('[data-arts-filter]');
       if(filterButton?.dataset.artsFilter){
@@ -302,5 +310,5 @@ const martialUI = (() => {
     paint();
   }
 
-  return {mount,comparison,profile,recommend,slotAction,combinationsFor,tag,filterBar,sortedSkills,skillResources,known};
+  return {mount,resetNavigation:()=>navigationMemory.clear(),comparison,profile,recommend,slotAction,combinationsFor,tag,filterBar,sortedSkills,skillResources,known};
 })();
