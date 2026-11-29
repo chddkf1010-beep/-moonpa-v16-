@@ -501,6 +501,7 @@ async function management(message = '') {
   applyOperationView(screen,operationViewMode());
   screen.querySelectorAll('[data-view-mode-choice]').forEach(button=>button.onclick=()=>{
     const mode=button.dataset.viewModeChoice;
+    sessionOperationView=mode;
     try{localStorage.setItem('moonpa:view-mode',mode);}catch{}
     applyOperationView(screen,mode);
   });
@@ -551,6 +552,7 @@ async function management(message = '') {
     const section=panel().querySelector(link.hash);
     if(!section)return;
     event.preventDefault();
+    for(let ancestor=section;ancestor&&ancestor!==panel();ancestor=ancestor.parentElement)if(ancestor.tagName==='DETAILS')ancestor.open=true;
     section.focus({preventScroll:true});
     section.scrollIntoView({block:'start'});
   });
@@ -567,14 +569,19 @@ async function management(message = '') {
   if(!showAnnualTrainingDialog())showMonthlySettlement();
 }
 
+let sessionOperationView=null;
 function operationViewMode(){
+  if(sessionOperationView)return sessionOperationView;
   try{return localStorage.getItem('moonpa:view-mode')==='detail'?'detail':'simple';}
   catch{return 'simple';}
+}
+function viewDisclosure(id,label,body){
+  return `<details class="operation-disclosure" data-mode-disclosure id="${id}" ${operationViewMode()==='detail'?'open':''}><summary>${escapeText(label)}</summary>${body}</details>`;
 }
 
 function applyOperationView(root, mode){
   root.dataset.viewMode=mode;
-  root.querySelectorAll('.member-attribute-details').forEach(section=>section.open=mode==='detail');
+  root.querySelectorAll('.member-attribute-details,[data-mode-disclosure]').forEach(section=>section.open=mode==='detail');
   root.querySelectorAll('[data-view-mode-choice]').forEach(button=>
     button.setAttribute('aria-pressed',String(button.dataset.viewModeChoice===mode)));
 }
@@ -1161,7 +1168,7 @@ function showMember(f, preserveScroll=false) {
   </div>
   <details class="member-attribute-details"><summary>능력치·수련 배분 상세</summary><table><thead><tr><th>능력</th><th>기본</th><th>특성 적용 후</th><th>월간 변화</th><th>역할 반영 비율</th><th>수련 배분</th></tr></thead><tbody>
   ${f.attributes.map(a=>`<tr><th scope="row">${attributes[a.key]}</th><td>${a.base}</td><td>${attributeTraitDisplay(a)}</td><td>${monthlyDeltaMarkup(monthlyMemberChange(f.id)?.attrs?.[a.key])}</td><td>${a.weight}%</td><td>${f.training_focus.allocation.find(x=>x.key===a.key)?.share??0}%</td></tr>`).join('')}</tbody></table></details>
-  ${cultivationDetail(f)}
+  ${f.cultivation?viewDisclosure('member-growth-disclosure','개인 성장 기록 및 육성비',cultivationDetail(f)):''}
   </section></div>`;
   const statsPanel=panel().querySelector('.member-profile-stats');
   statsPanel.querySelector('.member-attribute-details').open=screen.dataset.viewMode==='detail';
@@ -1484,7 +1491,7 @@ function showOffice() {
         ${recent.length?`<ul class="office-log">${recent.map(item=>`<li>${item}</li>`).join('')}</ul>`:uiStateMessage('empty','아직 월간 기록이 없습니다.','첫 달을 진행하면 기록이 표시됩니다.')}
         <div class="office-links">${action('ledger','기록 더 보기')}</div></section>
     </div>
-    <h2 class="office-season-title" id="office-season" tabindex="-1">이번 시즌 현황</h2>
+    <details class="operation-disclosure office-season-disclosure" data-mode-disclosure id="office-season" tabindex="-1" ${operationViewMode()==='detail'?'open':''}><summary>이번 시즌 현황 · 리그·일정·영지</summary>
     <div class="office-summary-grid">
       <section class="office-card"><h3>${state.tier}부 리그</h3>
         <ol class="office-ranking">${rankRows.map(row=>`<li class="${row.player?'office-our-rank':''}"><span>${row.rank}위</span>
@@ -1505,7 +1512,7 @@ function showOffice() {
         ${holdings.length?`<dl class="office-lines">${holdings.map(z=>`<dt>${guildBadge(z.owner)} ${siteName(z.id,z.name)}</dt>
           <dd>${Number.isFinite(z.weekly_net)?signedMoney(z.weekly_net)+'/주':'—'}</dd>`).join('')}</dl>`:uiStateMessage('empty','보유 영지가 없습니다.','패권지도에서 점령할 수 있는 영지를 확인하세요.')}
         <div class="office-links">${action('league','패권지도 보기')}</div></section>
-    </div></div>`;
+    </div></details></div>`;
   panel().querySelectorAll('[data-office-action]').forEach(button=>button.onclick=()=>officeActionNavigate(button));
   panel().querySelectorAll('[data-office]').forEach(button=>button.onclick=()=>{
     if(busy)return;
@@ -2195,8 +2202,8 @@ function showLedger() {
     ...(training?[['ledger-training-section','육성 성과']]:[]),['ledger-transactions','거래 상세']];
   panel().innerHTML=`${sectionLinks('월간 결산 섹션',sections)}
   <div id="ledger-summary" tabindex="-1">${completed}${ledgerUI.render(report,state)}${annual}</div>
-  ${report.briefing?`<div id="ledger-combat" tabindex="-1">${weeklyBriefing(report)}${battleDetails}</div>`:battleDetails}
-  ${trainingSection}<div class="management-grid"><section class="parchment" id="ledger-transactions" tabindex="-1"><h2>거래·항목 상세</h2>
+  ${report.briefing?`<div id="ledger-combat" tabindex="-1">${weeklyBriefing(report)}${battleDetails?viewDisclosure('ledger-battle-disclosure','전투 세부 기록 및 분석',battleDetails):''}</div>`:battleDetails}
+  ${trainingSection?viewDisclosure('ledger-training-disclosure','월간 육성 성과 및 비용 분석',trainingSection):''}<details class="operation-disclosure" id="ledger-detail-disclosure" data-mode-disclosure ${operationViewMode()==='detail'?'open':''}><summary>거래·항목 상세 및 문파원 변동</summary><div class="management-grid"><section class="parchment" id="ledger-transactions" tabindex="-1"><h2>거래·항목 상세</h2>
   <div class="ledger-head"><span>수입 <b>${money(report.income)}</b></span><span>지출 <b>${money(report.expenses)}</b></span><span>기말 잔액 <b>${money(report.cash)}</b></span></div>
   ${report.battle?`<p>${siteName(report.battle.zone,report.battle.zone_name)} · ${report.battle.abandoned?'전투 승리 · 신규 거점 포기':report.battle.success?'점령 성공':'점령 실패'}</p>`:''}
   ${report.treasury_policy?`<p class="muted-copy">자금 정책: ${escapeText(TREASURY_POLICY_LABELS[report.treasury_policy]||report.treasury_policy)} · 선택적 육성 투자 ${money(report.investment_paid||0)}</p>`:''}
@@ -2211,7 +2218,7 @@ function showLedger() {
   ${changed.length?`<dl>${sortMembers('ledger-members',changed,'ca_change').map(f=>`<dt>${escapeText(f.name)}</dt><dd>CA ${f.ca_change>0?'+':''}${f.ca_change}${f.injured?` · 부상 ${f.injured}주`:''}</dd>`).join('')}</dl>`:
     uiStateMessage('empty','이번 결산에서 변동된 문파원이 없습니다.')}
   ${report.playoff?`<p><strong>10대10 승강전</strong> · ${escapeText(report.playoff.opponent)} · ${report.playoff.winner===0?'승리':report.playoff.winner===1?'패배':'무승부'} · ${report.playoff.tier_before}부 → ${report.playoff.tier}부</p>`:''}
-  </section></div>`;
+  </section></div></details>`;
   panel().querySelector('#annual-history')?.addEventListener('click',()=>honorsUI.visit('history',state.guild,report.season));
   panel().querySelector('#annual-codex')?.addEventListener('click',()=>honorsUI.visit('honors',state.guild));
   // Mission consequences are visible in the same week-end ledger as money.
