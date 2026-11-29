@@ -25,7 +25,7 @@ function placeTacticalMember(entries, index, row, member) {
 }
 
 const prebattleUI=(()=>{
-  let view=null,plan=null,diagnosis=null,comparison=null,picked=null,briefing='',dirty=false;
+  let view=null,plan=null,diagnosis=null,comparison=null,picked=null,baseFormation=[],briefing='',dirty=false;
   const clone=value=>JSON.parse(JSON.stringify(value));
   const selected=()=>plan.formation.filter(x=>Number.isInteger(x.id)&&x.id>0);
   const roster=()=>view?.roster||[];
@@ -37,6 +37,7 @@ const prebattleUI=(()=>{
       view=result;
       plan=clone(view.plan||{formation:[],captain:null,deputy:null});
       diagnosis=view.diagnosis;comparison=null;picked=null;
+      baseFormation=clone(plan.formation);
       briefing=view.briefing||'수동 편성 또는 부문주 자동편성을 진행하세요.';
       dirty=false;
       render();
@@ -60,6 +61,10 @@ const prebattleUI=(()=>{
     const box=panel();
     const candidates=sortMembers('warroom-own',roster().filter(x=>x.available));
     const lanes=tacticalSlots(plan.formation);
+    const current=data().formation;
+    const kits=formation=>JSON.stringify(formation.filter(entry=>entry.id)
+      .map(entry=>[entry.id,entry.skills]).sort((a,b)=>a[0]-b[0]));
+    const changedSkills=kits(baseFormation)!==kits(current);
     const members=selected().map(x=>roster().find(f=>f.id===x.id)).filter(Boolean);
     const statsNames={strength:'근력',defense:'방어',stamina:'체력',agility:'민첩',
                       inner_power:'내공',sorcery:'주술',insight:'통찰',willpower:'의지'};
@@ -127,6 +132,10 @@ const prebattleUI=(()=>{
                        ${escapeText(skill.name)} <small>내공 ${skill.cost} · 대기 ${skill.cooldown}</small></label>`).join('')}</div>
                   </details></div>`:''}</article>`;
             }).join('')}</div>
+            <details class="martial-guide" ${changedSkills?'open':''}>
+              <summary>장착 무공 변경 미리보기</summary>
+              ${martialUI.comparison(baseFormation,current,roster(),'기존 편성 → 현재 선택')}
+            </details>
           </section>
           <section class="wood prebattle-lead"><h3>대장·부대장</h3>
             <div class="prebattle-leader-grid"><label>대장<select id="pb-captain"><option value="">대장 선택</option>
@@ -287,7 +296,7 @@ const prebattleUI=(()=>{
       diagnosis=result.diagnosis;render();notice('현재 편성의 특성을 분석했습니다.');
     });
     root.querySelector('#pb-save').onclick=()=>runMarket('prebattle_save',payload(),result=>{
-      view=result.view;plan=clone(result.view.plan);
+      view=result.view;plan=clone(result.view.plan);baseFormation=clone(plan.formation);
       diagnosis=result.diagnosis;dirty=false;
       render();notice(view.mode==='attack'?'점령대 편성을 저장했습니다. 주간 운영에서 해당 구역을 선택하고 추천 편성을 누르세요.':'8대8 방어 편성을 저장했습니다.');
     });

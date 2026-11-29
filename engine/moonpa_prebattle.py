@@ -9,7 +9,7 @@ from moonpa_sites import site_details
 import moonpa_ai_tactics as ai_tactics
 from statistics import mean
 
-from combat import SKILLS, ROLE_SKILLS, SECRET_SKILLS
+from combat import SKILLS, ROLE_SKILLS, SECRET_SKILLS, skill_profile
 from moonpa_growth import ATTRIBUTES, available_skill_slots
 from moonpa_portraits import portrait_asset
 from moonpa_world_v15 import TIERS
@@ -43,10 +43,8 @@ def ability(f,appointment):
     return dict(id=kind,value=value,label=description,appointment=appointment)
 
 
-def skill_description(key):
-    s=SKILLS[key]
-    return dict(id=key,name=s.name,target=s.target,power=s.power,cost=s.cost,
-                cooldown=s.cooldown,level=s.level,note=s.note)
+def skill_description(key, rank=0):
+    return skill_profile(key,rank)
 
 
 def unlocked(f):
@@ -72,7 +70,7 @@ def stats(f):
 def fighter_card(f, *, available=True, reason=''):
     return dict(id=f.fid,name=f.name,role_id=f.role,role=ROLE_NAMES[f.role],
                 level=f.lv,ca=round(f.ca,1),attrs=stats(f),
-                skills=[skill_description(x) for x in unlocked(f)],
+                skills=[skill_description(x,f.mastery.get(x,0)) for x in unlocked(f)],
                 equipped=list(equipped(f)),slots=available_skill_slots(f.lv),
                 injured=f.injured,portrait=portrait_asset(f),
                 available=available,reason=reason,captain_ability=ability(f,'captain'),

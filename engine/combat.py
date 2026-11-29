@@ -75,6 +75,32 @@ for role,(base,name,power,cost,cooldown,note) in enumerate(_SECRET_ARTS):
     MODES[key]=base
 
 
+def skill_qi_cost(key, rank=0):
+    return max(0, SKILLS[key].cost - 2*rank)
+
+
+def skill_profile(key, rank=0):
+    skill = SKILLS[key]
+    mode = MODES.get(key, key)
+    tags = {
+        'hit': ('단일',), 'guard': ('전열 방어',), 'wall': ('전열 방어', '지원'),
+        'taunt': ('전열 방어', '제어'), 'strike': ('단일 돌파',),
+        'riposte': ('반격', '전열 방어'), 'arrow': ('후열 공격', '단일'),
+        'pin': ('후열 공격', '단일', '제어'), 'curse': ('제어', '지원'),
+        'ward': ('지원', '반격'), 'heal': ('회복',), 'cleanse': ('지원',),
+        'fang': ('후열 공격', '단일 돌파'), 'veil': ('지원',),
+    }[mode]
+    note = skill.note
+    # The current resolver stuns on the base 봉쇄 사격 only.
+    if mode == 'pin' and key != 'pin':
+        tags = tuple(tag for tag in tags if tag != '제어')
+        note = '적 한 명에게 원거리 피해를 줍니다.'
+    return dict(id=key, name=skill.name, target=skill.target, power=skill.power,
+                cost=skill.cost, cooldown=skill.cooldown, level=skill.level,
+                note=note, mode=mode, tags=tags, rank=rank, qi=skill_qi_cost(key, rank),
+                next_qi=skill_qi_cost(key,rank+1) if rank<3 else None)
+
+
 
 
 @dataclass
@@ -126,7 +152,7 @@ class Battle:
         return u.effects.get(key, (0, None))[0] >= self.round
 
     def skill_cost(self, unit, key):
-        return max(0, SKILLS[key].cost - 2*unit.skill_ranks.get(key,0))
+        return skill_qi_cost(key, unit.skill_ranks.get(key,0))
 
     def targets(self, u, key):
         if (not u.hp or self.winner is not None or key not in ('hit', 'guard', *u.loadout)

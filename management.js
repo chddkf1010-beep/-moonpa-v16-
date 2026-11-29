@@ -690,6 +690,7 @@ function showContractReview() {
 }
 
 function showMember(f) {
+  panel().onchange=null;
   panel().innerHTML=`<div class="management-grid"><section class="wood">
   <div class="controls"><button id="member-back">명부로</button></div>
   <h2><span class="member-face">${portrait(f)}</span>${escapeText(f.name)} ${heroTag(f)}</h2>${f.notable?`<p class="muted-copy"><strong>고유 절기 ${escapeText(f.notable.skill)}</strong> — ${escapeText(f.notable.description)}</p><p class="muted-copy">전설 성장 기록: 승리 ${f.notable.progress?.wins||0}회 · 처치 ${f.notable.progress?.kills||0}명</p>`:''}<p>${f.role} · ${f.age}세 · Lv ${f.level} · 주급 ${money(f.wage)} · 계약 ${f.remaining}시즌 남음</p>
@@ -713,14 +714,7 @@ function showMember(f) {
   <table><thead><tr><th>능력</th><th>기본</th><th>특성 적용 후</th><th>역할 반영 비율</th><th>수련 배분</th></tr></thead><tbody>
   ${f.attributes.map(a=>`<tr><th scope="row">${attributes[a.key]}</th><td>${a.base}</td><td>${attributeTraitDisplay(a)}</td><td>${a.weight}%</td><td>${f.training_focus.allocation.find(x=>x.key===a.key)?.share??0}%</td></tr>`).join('')}</tbody></table>
   ${cultivationDetail(f)}
-  </section><aside class="wood"><h2>무공 수련</h2><p>남은 포인트 <strong>${f.points}</strong></p>
-  <p class="muted-copy">장착 <span id="slot-count">${f.equipped.length}</span>/${f.slots} · 레벨마다 무공 포인트 1점, 투자 단계당 내공 소모 −2.</p>
-  <p class="muted-copy">지원·방어 무공은 전술 전투에 활용합니다.</p>
-  ${f.skills.map(k=>`<article class="skill-node"><h3>${k.secret?'[비전 무공] ':''}${k.name} ${k.rank}/3</h3><p>${escapeText(k.note||'공격 배율 '+k.power)}</p>
-  <small>해금 Lv ${k.level} · 내공 ${Math.max(0,k.cost-2*k.rank)} · 재사용 대기 ${k.cooldown}라운드</small>
-  <label><input type="checkbox" data-equip="${k.id}" ${f.equipped.includes(k.id)?'checked':''} ${f.level<k.level?'disabled':''}> 장착</label>
-  <button data-train="${k.id}" ${k.rank>=3||f.level<k.level||!f.points?'disabled':''}>1점 투자</button></article>`).join('')}
-  <button id="save-skills" class="primary">장착 저장</button></aside></div>`;
+  </section><aside class="wood martial-workshop" id="member-martial-arts"></aside></div>`;
   if(f.epithets?.length){
     const badge=document.createElement('section');badge.className='personal-story';
     const title=document.createElement('h3');title.textContent='무인 별호 · 영구 보유';badge.append(title);
@@ -740,6 +734,7 @@ function showMember(f) {
     const p=f.personal;
     const personal=document.createElement('section');
     personal.className='personal-story';
+    personal.id='member-personal-story';
     const heading=document.createElement('h3');heading.textContent='개인 서사 · '+p.title;
     const origin=document.createElement('p');
     origin.textContent=p.origin+' · '+p.history+' 목표: '+p.goal;
@@ -757,14 +752,15 @@ function showMember(f) {
     }
     panel().querySelector('section.wood').append(personal);
   }
-  const chosen=()=>[...panel().querySelectorAll('[data-equip]:checked')].map(e=>e.dataset.equip);
-  panel().onchange=()=>{
-    const count=chosen().length;
-    panel().querySelector('#slot-count').textContent=count;
-    panel().querySelector('#save-skills').disabled=count>f.slots;
-  };
-  panel().querySelector('#save-skills').onclick=()=>runMarket('equip',{id:f.id,skills:chosen()},r=>{
-    state=r.state;showMember(r.detail);notice('무공 장착 저장 완료');
+  const plans=[state.saved_attack,state.saved_defense].filter(Boolean);
+  const row=plans.filter(plan=>plan.source==='arena'||(plan.season===state.season&&plan.week===state.week))
+    .flatMap(plan=>plan.data?.formation??[]).find(entry=>entry.id===f.id)?.row;
+  martialUI.mount(panel().querySelector('#member-martial-arts'),f,{
+    row,locked:state.dead||!['ready','fa'].includes(state.phase),
+    train:(skill,done)=>runMarket('train_skill',{id:f.id,skill},done),
+    save:(skills,done)=>runMarket('equip',{id:f.id,skills},result=>{
+      state=result.state;done(result.detail);
+    })
   });
   const renewalForm=panel().querySelector('#member-renewal');
   if(renewalForm)bindContractForm(renewalForm,f.id,f.renewal,payload=>{
@@ -780,8 +776,6 @@ function showMember(f) {
       notice('개인 수련 방향 저장 완료');
     });
   });
-  panel().querySelectorAll('[data-train]').forEach(button=>button.onclick=()=>
-    runMarket('train_skill',{id:f.id,skill:button.dataset.train},showMember));
 }
 function exposedZones() {
   return state.zones.filter(z=>z.owner===state.guild && z.protected_until<=state.operations.clock);
@@ -1899,7 +1893,7 @@ function cultivationDetail(f){
   const e=escapeText,curve={early:'조숙형',standard:'일반형',late:'대기만성형'},o=g.ownership;
   const history=g.seasons.map(x=>`<tr><th>${x.season}시즌 ${x.week}주</th><td>${x.ca}</td><td>${x.pa}</td><td>${x.level}</td></tr>`).join('');
   const recent=g.recent.map(x=>`<tr><th>${x.season}시즌 ${x.week}주</th><td>${x.ca}</td><td>${e(x.activity)}</td></tr>`).join('');
-  return `<section class="personal-story"><h3>개인 성장 기록</h3><p>${curve[g.curve]||e(g.curve)} · 성장 정점 ${g.peak_age}세 · 현재 연령 계수 ${g.age_factor} · 성장 여력 ${g.gap}</p>
+  return `<section class="personal-story" id="member-cultivation"><h3>개인 성장 기록</h3><p>${curve[g.curve]||e(g.curve)} · 성장 정점 ${g.peak_age}세 · 현재 연령 계수 ${g.age_factor} · 성장 여력 ${g.gap}</p>
     ${o?`<p>현 소속 영입 CA ${o.ca} → ${f.ca} (${o.change>=0?'+':''}${o.change})</p><p>현재 소속 실제 육성비 ${money(o.total)} · 수련 ${money(o.training)} / 투자 ${money(o.investment)} / 사사 ${money(o.mentor)}</p>`:'<p>현재 소속의 비용 기록 없음</p>'}
     <p class="muted-copy">기존 실제 주간 기록의 시즌별 마지막 관측값입니다. 기록이 없는 시기는 추정하지 않습니다.</p>
     <div class="table-scroll"><table><thead><tr><th>관측 시점</th><th>CA</th><th>PA</th><th>Lv</th></tr></thead><tbody>${history||'<tr><td colspan="4">기록 없음</td></tr>'}</tbody></table></div>

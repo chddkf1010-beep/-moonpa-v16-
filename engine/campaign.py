@@ -21,7 +21,7 @@ import moonpa_tournament as tournament
 import moonpa_elite as elite_content
 import moonpa_elite_play as playable_elite
 import moonpa_sagas as saga_content
-from combat import Battle, SKILLS, ROLE_SKILLS, SECRET_SKILLS, Unit
+from combat import Battle, SKILLS, ROLE_SKILLS, SECRET_SKILLS, Unit, skill_profile
 from moonpa_sites import site_details
 from moonpa_month import MONTH_ENDS, month_number, summarize
 from combat_environment import season_trend, zone_terrain, defending_style, combat_context, STYLES
@@ -1302,8 +1302,8 @@ class Campaign:
                     points=max(0, f.lv-1 + self.world.kiyun_manuals.get(f.fid,0)
                                - sum(f.mastery.values())), equipped=equipment(f),
                     slots=available_skill_slots(f.lv),
-                    skills=[dict(id=k,rank=f.mastery.get(k,0),secret=k in f.development.secret_arts,
-                                 **asdict(SKILLS[k]))
+                    skills=[dict(skill_profile(k,f.mastery.get(k,0)),
+                                 secret=k in f.development.secret_arts,unlocked=k in unlocked(f))
                             for k in (*ROLE_SKILLS[f.role],*f.development.secret_arts)
                             if k in SKILLS])
 
