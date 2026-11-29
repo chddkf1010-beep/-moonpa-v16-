@@ -326,3 +326,16 @@ dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px}dt,dd{margin
 .draft-role-chips button small{opacity:.72;margin-left:2px}
 .draft-empty{margin:16px 0 4px}
 #draft-need-only[aria-pressed="true"]{border-color:#cfad6c;background:#63502f;color:#ffe2ac}
+
+.month-checklist { margin-bottom: 1rem; }
+.month-checklist ul { list-style: none; margin: 0; padding: 0; }
+.month-checklist li { padding-block: .35rem; }
+.month-checklist li button { margin-inline-start: .35rem; padding: .25rem .5rem; }
+.month-check-required { color: #ffad95; }
+.month-check-confirm { color: var(--gold); }
+.month-check-optional { color: #9dcbba; }
+.settlement-contests { margin-top: 1rem; display: grid; gap: .65rem; }
+.settlement-contest { padding: .85rem; border: 1px solid var(--line); border-radius: 8px; }
+.settlement-contest h4 { margin: 0 0 .45rem; color: var(--gold); }
+.settlement-contest ol { margin: 0 0 .5rem; padding-inline-start: 1.5rem; }
+.settlement-contest p { margin: .3rem 0; }

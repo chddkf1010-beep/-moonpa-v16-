@@ -35,3 +35,35 @@ test('zone tiles keep their target-selection wiring and scroll back to the plan'
   assert.match(week, /#target-zone'\)\.value=z\.id/);
   assert.match(week, /scrollIntoView\(\{block:'center'\}\)/);
 });
+
+
+const checks = new Function(source.slice(source.indexOf('function monthlyBattleChecks('),start)
+  + '\nreturn monthlyBattleChecks;')();
+const roster=Array.from({length:24},(_,i)=>({id:i+1}));
+const assign=(ids,role)=>Object.fromEntries(ids.map(id=>[id,role]));
+const eight=Array.from({length:8},(_,i)=>i+1);
+
+test('the checklist requires a legal target only for a full attack crew', () => {
+  const attack=assign(eight,'attack');
+  const zones=[{id:10}];
+  const blocked=checks(roster,attack,11,zones,0);
+  assert.deepEqual(blocked.rows.map(r=>r.level),['required']);
+  assert.equal(blocked.rows[0].focus,'#target-zone');
+  assert.deepEqual(checks(roster,attack,10,zones,0).rows,[]);
+  assert.deepEqual(checks(roster,{},10,zones,0).rows.map(r=>r.level),['optional']);
+});
+
+test('partial crews prompt for fallback and an empty garrison stays optional', () => {
+  const partial=checks(roster,{1:'attack',2:'defend'},null,[],1);
+  assert.deepEqual(partial.rows.map(r=>r.level),['confirm','confirm']);
+  assert.deepEqual(checks(roster,{},null,[],1).rows.map(r=>r.level),['optional']);
+  assert.equal(checks(roster,{2:'defend'},null,[],0).rows[0].level,'required');
+});
+
+test('the checklist counts expedition commitments and excludes canceled partial attacks', () => {
+  const away=roster.map(f=>f.id===22?{...f,expedition:true}:f);
+  const ids=Array.from({length:20},(_,i)=>i+1);
+  assert.equal(checks(away,assign(ids,'training'),null,[],0).rows[0].level,'required');
+  const partial={...assign(ids.slice(0,19),'training'),21:'attack'};
+  assert.deepEqual(checks(away,partial,null,[],0).rows.map(r=>r.level),['confirm']);
+});

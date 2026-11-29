@@ -51,6 +51,26 @@ class TerritoryTest(unittest.TestCase):
         self.assertEqual(c.world.zones[self.home.zid].protected_until,56)
         self.assertEqual(c.overview()['player_journal']['difference'],0)
 
+    def test_monthly_report_keeps_qualifiers_and_one_final_after_reload(self):
+        c=self.c
+        with self.scheduled(self.home.zid,self.rivals):
+            c.submit_month(1,1,dict(group_mode=True))
+            self.finish(c,1)
+            c=load_save(create_save(c))
+            self.finish(c,0)
+            self.assertEqual(c.group_play['kind'],'defense')
+            finalist=c.group_play['sectNames'][1]
+            self.finish(c,0)
+            c.continue_month()
+        report=load_save(create_save(c)).week_report
+        qualifiers=report['defense_qualifiers']
+        self.assertEqual([(q['week'],q['zone']) for q in qualifiers],[(1,self.home.zid)]*2)
+        self.assertEqual(qualifiers[-1]['winner'],finalist)
+        self.assertEqual([(d['week'],d['zone'],d['attacker'],d['held'])
+                          for d in report['briefing']['defenses']],[(1,self.home.zid,finalist,True)])
+        self.assertEqual(len(report['tactical_defenses']),1)
+        self.assertEqual(sum(row['amount'] for row in report['entries']),report['cash_change'])
+
     def test_monthly_defense_does_not_repeat_after_save(self):
         c=self.c; crew=[f.fid for f in self.g.fighters[:8]]
         with self.scheduled(self.home.zid,self.rivals[:1]):
