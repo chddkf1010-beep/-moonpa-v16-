@@ -9,7 +9,7 @@ import moonpa_economy_v15_1 as economy
 import moonpa_honors as honors
 import moonpa_market as market
 import moonpa_market_intel as market_intel
-from moonpa_prebattle import stats as fighter_stats
+from moonpa_prebattle import skill_catalog, stats as fighter_stats
 import moonpa_growth_dashboard as growth_dashboard
 import moonpa_training_focus as training_focus
 from moonpa_names import preference_multiplier
@@ -22,7 +22,7 @@ import moonpa_tournament as tournament
 import moonpa_elite as elite_content
 import moonpa_elite_play as playable_elite
 import moonpa_sagas as saga_content
-from combat import Battle, SKILLS, ROLE_SKILLS, SECRET_SKILLS, Unit, skill_profile
+from combat import Battle, SKILLS, ROLE_SKILLS, SECRET_SKILLS, Unit, combat_qi_capacity
 from moonpa_sites import site_details
 from moonpa_month import MONTH_ENDS, month_number, summarize
 from combat_environment import season_trend, zone_terrain, defending_style, combat_context, STYLES
@@ -1308,6 +1308,8 @@ class Campaign:
         f = next((f for f in self.guild.fighters if f.fid == fid), None)
         if f is None:
             raise ValueError('현재 문파 명단에서 찾을 수 없습니다.')
+        inner_power = f.development.attributes[4] + sum(
+            trait.bonus for trait in f.development.traits if trait.attribute == 4)
         return dict(id=f.fid, name=f.name, role=ROLES[f.role], role_id=f.role,
                     portrait=portrait_asset(f),appearance=portrait_profile(f),ca=round(f.ca, 1),
                     notable=notables.describe(self.world,f),
@@ -1338,10 +1340,8 @@ class Campaign:
                     points=max(0, f.lv-1 + self.world.kiyun_manuals.get(f.fid,0)
                                - sum(f.mastery.values())), equipped=equipment(f),
                     slots=available_skill_slots(f.lv),
-                    skills=[dict(skill_profile(k,f.mastery.get(k,0)),
-                                 secret=k in f.development.secret_arts,unlocked=k in unlocked(f))
-                            for k in (*ROLE_SKILLS[f.role],*f.development.secret_arts)
-                            if k in SKILLS])
+                    max_qi=combat_qi_capacity(min(200, inner_power)),
+                    skills=skill_catalog(f))
 
     def train_skill(self, fid, key):
         if self.market_closed():

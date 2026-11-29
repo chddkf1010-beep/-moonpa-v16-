@@ -103,106 +103,204 @@ const martialUI = (() => {
     return next;
   }
 
+  const categories={attack:'공격',defense:'방어',control:'제어',support:'지원',survival:'생존',tactics:'전술'};
+  const primary={
+    hit:'attack',strike:'attack',arrow:'attack',fang:'attack', guard:'defense',
+    wall:'defense',ward:'defense',riposte:'defense',taunt:'control',curse:'control',
+    heal:'support',cleanse:'support',veil:'survival'
+  };
+  const roleLabels=['전열 방어','전열 돌파','원거리 화력','약화·보호','치유·정화','후열 침투'];
+  const tacticalModes=['wall','taunt','fang','strike'];
+  function category(skill) {
+    if(skill.mode==='pin')return skill.tags?.includes('제어')?'control':'attack';
+    return primary[skill.mode]??'tactics';
+  }
+
+  function tag(skill) {
+    const key=category(skill);
+    return `<span class="martial-tag martial-tag-${key}">${categories[key]}</span>`+
+      (tacticalModes.includes(skill.mode)?' <span class="martial-tag martial-tag-tactics">전술</span>':'');
+  }
+
+  function filterBar(active, attribute) {
+    return `<div class="martial-filters" role="group" aria-label="무공 역할">
+      ${Object.entries({all:'전체',...categories}).map(([key,label])=>
+        `<button type="button" ${attribute}="${key}" aria-pressed="${active===key}">${label}</button>`).join('')}
+    </div>`;
+  }
+
+  function sortedSkills(skills, selected, level, active) {
+    const order=skill=>selected.includes(skill.id)?0:!known(skill,level)?3:skill.secret?2:1;
+    return skills.filter(skill=>active==='all'||category(skill)===active||
+      (active==='tactics'&&tacticalModes.includes(skill.mode)))
+      .sort((a,b)=>order(a)-order(b)||Number(!!a.secret)-Number(!!b.secret)||a.level-b.level);
+  }
+
+  function skillResources(skill) {
+    return `내공 ${qi(skill)} · 재사용 ${skill.cooldown}라운드`;
+  }
+
+  function quickSummary(skill,role) {
+    if (['wall','curse','ward','cleanse'].includes(skill.mode)&&skill.note)
+      return skill.note.split(' · ').slice(0,skill.mode==='ward'?2:1).join(' · ');
+    if (skill.mode==='pin'&&category(skill)==='control')return '원거리 피해 · 적의 다음 행동 취소';
+    if (skill.power>0)return targetLabel(skill,role)+' · '+(skill.mode==='heal'?'회복':'공격')+
+      ' ×'+Number(skill.power.toFixed(2));
+    return benefits[skill.mode]??skill.note;
+  }
+
+  function duration(skill) {
+    if(['guard','wall','riposte'].includes(skill.mode))return '시전 라운드';
+    if(['taunt','curse','ward','veil'].includes(skill.mode))return '2라운드';
+    if(skill.mode==='pin'&&category(skill)==='control')return '다음 행동까지 · 최대 2라운드';
+    return '즉시';
+  }
+
   function mount(root, initial, options) {
-    let fighter=initial, loadout=[...fighter.equipped], slot=loadout.length<fighter.slots?loadout.length:null;
-    let family='ordinary', error='';
+    let fighter=initial, loadout=[...fighter.equipped], slot=null;
+    let family='all', filter='all', message='';
+    const details=new Set();
     const get=id=>fighter.skills.find(skill=>skill.id===id);
     const persisted=()=>JSON.stringify(fighter.equipped)===JSON.stringify(loadout);
     const canWrite=()=>!options.locked;
     const learnable=skill=>known(skill,fighter.level);
-    const restoreFocus=key=>[...root.querySelectorAll('[data-arts-focus]')].find(node=>node.dataset.artsFocus===key)?.focus({preventScroll:true});
-    const selectSkill=key=>{
-      if(!get(key)||!learnable(get(key))||!canWrite())return;
-      const index=slot??loadout.length;
-      loadout=slotAction(loadout,key,index,fighter.slots);
-      slot=loadout.length<fighter.slots?loadout.length:null;
-      error='';
+    const overflow=()=>Math.max(0,loadout.length-fighter.slots);
+    const findFocus=key=>[...root.querySelectorAll('[data-arts-focus]')].find(node=>node.dataset.artsFocus===key);
+    const toggleSkill=key=>{
+      const skill=get(key);
+      if(!skill||!learnable(skill)||!canWrite())return;
+      const index=loadout.indexOf(key);
+      if(index>=0)loadout.splice(index,1);
+      else if(slot!==null&&slot<loadout.length)loadout=slotAction(loadout,key,slot,fighter.slots);
+      else loadout.push(key);
+      slot=null;
+      message='';
     };
+
     function card(skill) {
-      const acquired=learnable(skill), inSlot=loadout.includes(skill.id), saved=fighter.equipped.includes(skill.id);
-      const training=acquired&&skill.rank<3;
+      const id=escape(skill.id), acquired=learnable(skill), inSlot=loadout.includes(skill.id);
+      const saved=fighter.equipped.includes(skill.id);
+      const status=inSlot?(saved?'장착 중':'장착 예정'):saved?'해제 예정':'장착 가능';
+      const state=acquired?status:`잠김 · Lv.${skill.level} 자동 해금 · 현재 Lv.${fighter.level}`;
+      const trainLabel=skill.rank>=3?'최대 숙련':fighter.points?'숙련도 올리기':'포인트 부족';
       const pair=combinationsFor(fighter.skills.filter(learnable)).find(pair=>pair.first.id===skill.id||pair.second.id===skill.id);
-      const detail=skill.note||(skill.power>0?'기본 공격 배율 ×'+Number(skill.power.toFixed(2)):'지정한 대상에 효과를 부여합니다.');
-      const open=slot===null&&loadout.length===fighter.slots;
+      const open=details.has(id)?' open':'';
       return `<article class="martial-card ${inSlot?'martial-equipped':''} ${acquired?'':'martial-locked'}">
-        <header><b>${escape(skill.name)}</b><small>숙련 ${skill.rank}/3</small></header>
-        <div class="martial-tags">${(skill.tags??[]).map(tag=>`<span>${escape(tag)}</span>`).join('')}</div>
-        <p>${escape(targetLabel(skill,fighter.role_id))} · 내공 <b>${qi(skill)}</b>
-          ${skill.power>0?` · ${skill.mode==='heal'?'회복':'공격'} ×${Number(skill.power.toFixed(2))}`:''}</p>
-        <small class="${acquired?'martial-known':'martial-locked-label'}">${acquired?
-          (inSlot?(saved?'✓ 장착 중':'✓ 장착 예정'):'✓ 습득'):'🔒 Lv.'+skill.level+' 자동 해금'}</small>
-        <div class="controls">
-          <button type="button" data-arts="equip" data-id="${escape(skill.id)}" data-arts-focus="skill-${escape(skill.id)}"
-            ${!acquired||inSlot||!canWrite()||open?'disabled':''}>${inSlot?'장착 선택됨':'장착'}</button>
-          ${training?`<button class="primary" type="button" data-arts="train" data-id="${escape(skill.id)}"
-            ${fighter.points&&canWrite()?'':'disabled'}>1점 수련</button>`:''}
-        </div>
-        <details><summary>상세 효과</summary><p>${escape(detail)}</p>
-          <p>재사용 대기 ${skill.cooldown}라운드 · ${skill.secret?'개인 서사 전승 및 ':''}Lv.${skill.level} 해금</p>
-          <p>${skill.next_qi==null?'최대 숙련':`다음 숙련 · 내공 ${qi(skill)} → ${skill.next_qi} · 수련 포인트 1점`}</p>
-          ${training&&!fighter.points?'<p class="martial-shortage">수련 포인트 1점 부족 · 레벨업으로 획득</p>':''}
+        <header><div>${tag(skill)} <b>${escape(skill.name)}</b>${skill.secret?' <small class="martial-secret">비전</small>':''}</div>
+          <small>숙련 ${skill.rank}/3</small></header>
+        ${acquired?`<p class="martial-effect">${escape(quickSummary(skill,fighter.role_id))}</p>`:''}
+        <div class="martial-card-line"><small>${skillResources(skill)}</small>
+          <small class="${inSlot?'martial-equipped-label':acquired?'martial-known':'martial-locked-label'}">${state}</small></div>
+        ${acquired?`<div class="martial-item-actions">
+          <button type="button" data-arts="equip" data-id="${id}" data-arts-focus="skill-${id}"
+            ${canWrite()?'':'disabled'} aria-pressed="${inSlot}">${inSlot?'장착 해제':'장착'}</button>
+          <button type="button" class="martial-train" data-arts="train" data-id="${id}"
+            data-arts-focus="train-${id}" ${fighter.points&&skill.rank<3&&canWrite()?'':'disabled'}>${trainLabel}</button></div>`:''}
+        <details data-martial-detail="${id}"${open}><summary data-arts-focus="detail-${id}">상세 효과 보기</summary>
+          <p>${escape(skill.note||quickSummary(skill,fighter.role_id))}</p>
+          <p>${escape(targetLabel(skill,fighter.role_id))} · ${duration(skill)} · Lv.${skill.level} 해금</p>
+          <p>숙련 단계별 내공 · ${Array.from({length:4},(_,rank)=>`${rank}단계 ${qi({...skill,qi:null,rank})}`).join(' / ')}</p>
+          ${skill.next_qi!=null?`<p>다음 숙련 시 내공 ${qi(skill)} → ${skill.next_qi} · 무공 포인트 1점</p>`:''}
+          ${skill.secret?' <p>개인 서사 전승으로 획득하는 비전 무공입니다.</p>':''}
           ${pair?`<p>함께 쓰기 · ${escape(pair.first.id===skill.id?pair.second.name:pair.first.name)}</p>`:''}
         </details>
       </article>`;
     }
-    function paint(){
-      const rows=fighter.skills.filter(skill=>familyOf(skill)===family);
+
+    function paint(focusKey, preservePosition=false) {
+      const anchor=preservePosition?findFocus(focusKey):null;
+      const previousTop=anchor?.getBoundingClientRect().top;
+      const rows=sortedSkills(fighter.skills.filter(skill=>family==='all'||familyOf(skill)===family),
+        loadout,fighter.level,filter);
       const recommendations=recommend(fighter,options.row);
       const pairs=combinationsFor(loadout.map(get).filter(Boolean));
       const nextSlot=[5,10,15,20].find(level=>level>fighter.level);
-      const suffix=`<small>${nextSlot?'다음 슬롯 Lv.'+nextSlot:'최대 슬롯'}</small>`;
+      const usedQi=loadout.reduce((sum,id)=>sum+qi(get(id)),0);
+      const availableSlots=Math.max(0,fighter.slots-loadout.length);
+      const role=(options.row?(options.row==='front'?'전열 · ':'후열 · '):'')+roleLabels[fighter.role_id];
       root.innerHTML=`<h2>무공 수련</h2>
-        <section class="martial-loadout"><div class="martial-head"><h3>장착 슬롯</h3>
-          <span>${loadout.length}/${fighter.slots} · 수련 포인트 <b>${fighter.points}</b></span></div>
-          <ol>${Array.from({length:fighter.slots},(_,index)=>{
+        <section class="martial-loadout"><dl class="martial-kpis">
+          <div><dt>장착 무공</dt><dd>${loadout.length}/${fighter.slots}</dd></div>
+          <div><dt>남은 무공 포인트</dt><dd>${fighter.points}점</dd></div>
+          <div><dt>빈 슬롯</dt><dd>${availableSlots}개</dd></div>
+          <div><dt>전투 역할</dt><dd>${role}</dd></div>
+          <div><dt>내공 여유 <small>전 기술 1회 사용 기준</small></dt><dd>${fighter.max_qi==null?'—':fighter.max_qi-usedQi}</dd></div>
+        </dl><div class="martial-head"><h3>현재 장착</h3>
+          <small>${nextSlot?'다음 슬롯 Lv.'+nextSlot:'최대 슬롯'}</small></div>
+          <ol class="martial-slots">${Array.from({length:fighter.slots},(_,index)=>{
             const skill=get(loadout[index]);
             return `<li><button type="button" data-arts="slot" data-index="${index}" data-arts-focus="slot-${index}"
-              aria-pressed="${slot===index}" ${index>loadout.length||!canWrite()?'disabled':''}>
-              <small>${index+1}</small> ${skill?escape(skill.name):'비어 있음'}</button>
+              aria-pressed="${slot===index}" ${!skill||!canWrite()?'disabled':''}
+              ${skill?`aria-label="${index+1}번 슬롯 ${escape(skill.name)} 교체 대상 선택"`:''}>
+              <span>${skill?escape(skill.name):'빈 슬롯'}</span>${skill?tag(skill):''}</button>
               ${skill?`<button type="button" class="action-destructive" data-arts="remove" data-index="${index}"
-                aria-label="${escape(skill.name)} 장착 해제" ${canWrite()?'':'disabled'}>해제</button>`:''}</li>`;
+                data-arts-focus="remove-${index}" aria-label="${escape(skill.name)} 장착 해제" ${canWrite()?'':'disabled'}>해제</button>`:''}</li>`;
           }).join('')}</ol>
-          ${suffix}${canWrite()?`<p class="muted-copy">${slot===null?'교체할 슬롯을 먼저 선택하세요.':'무공을 누르면 선택한 슬롯에 배치됩니다.'}</p>`:''}
-          <p class="martial-status" role="status">${escape(error||(!canWrite()?'현재 단계에서는 무공을 변경할 수 없습니다.':persisted()?'저장된 장착 상태':'저장 전 변경 사항'))}</p>
-          <button id="save-skills" class="primary" type="button" data-arts="save" ${persisted()||!canWrite()?'disabled':''}>장착 저장</button></section>
-        <section><h3>이 문파원에게 추천</h3>
+          ${overflow()?`<p class="martial-shortage" role="alert">장착 슬롯을 ${overflow()}개 초과했습니다. 무공을 해제한 뒤 저장하세요.</p>
+            <ul class="martial-overflow">${loadout.slice(fighter.slots).map(id=>
+              `<li>${escape(get(id).name)} <button type="button" data-arts="equip" data-id="${escape(id)}">해제</button></li>`).join('')}</ul>`:''}
+          ${slot!==null?`<p class="muted-copy">${slot+1}번 슬롯 교체 중 · 보유 무공에서 새 무공을 고르세요.</p>`:''}
+          <p class="martial-status" role="status">${escape(message||(!canWrite()?'현재 단계에서는 무공을 변경할 수 없습니다.':persisted()?'저장된 장착 상태':'저장 전 변경 사항'))}</p>
+        </section>
+        <section><h3>보유 무공</h3><div class="martial-filters" role="group" aria-label="무공 계열">
+          ${Object.entries({all:'전체 계열',ordinary:families[fighter.role_id]??'기본 무공',secret:'비전 전승'}).map(([key,label])=>
+            `<button type="button" data-arts="family" data-id="${key}" data-arts-focus="${key}" aria-pressed="${family===key}">${label}</button>`).join('')}</div>
+          ${filterBar(filter,'data-arts-filter')}
+          <div class="martial-cards">${rows.length?rows.map(card).join(''):'<p>이 조건에 맞는 무공이 없습니다.</p>'}</div></section>
+        <div class="martial-save"><button id="save-skills" class="primary" type="button" data-arts="save"
+          data-arts-focus="save" ${persisted()||!canWrite()||overflow()?'disabled':''}>장착 저장</button></div>
+        <details class="martial-guide"><summary>추천 무공</summary>
           ${recommendations.length?`<ol class="martial-recommendations">${recommendations.map(({skill,reason})=>
-            `<li><b>${escape(skill.name)}</b><small>${escape(reason)}</small></li>`).join('')}</ol>`:'<p>해금된 무공이 없습니다.</p>'}</section>
-        <section><h3>무공 계열</h3><div class="controls" role="group" aria-label="무공 계열">
-          <button type="button" data-arts="family" data-id="ordinary" data-arts-focus="ordinary" aria-pressed="${family==='ordinary'}">${families[fighter.role_id]??'기본 무공'}</button>
-          <button type="button" data-arts="family" data-id="secret" data-arts-focus="secret" aria-pressed="${family==='secret'}">비전 전승</button></div>
-          <div class="martial-cards">${rows.length?rows.map(card).join(''):'<p>전승받은 비전 무공이 없습니다. 기존 전승 기록은 개인 서사에서 확인할 수 있습니다.</p>'}</div></section>
-        <details class="martial-guide"${pairs.length?' open':''}><summary>연계 전술</summary>
+            `<li><b>${escape(skill.name)}</b><small>${escape(reason)}</small></li>`).join('')}</ol>`:'<p>해금된 무공이 없습니다.</p>'}</details>
+        <details class="martial-guide"><summary>연계 전술</summary>
           ${pairs.length?pairs.map(pair=>`<p><b>${escape(pair.first.name)} + ${escape(pair.second.name)}</b> · ${escape(pair.note)}</p>`).join(''):
             '<p>함께 활용할 수 있는 두 무공을 장착하면 전술 설명이 표시됩니다.</p>'}
           <small>기존 기술을 순서대로 사용하는 운용 예시입니다.</small></details>
-        <details class="martial-guide"><summary>해금과 수련 포인트 획득</summary>
-          <ul><li>일반 무공은 문파원 레벨에 따라 자동 해금됩니다. 레벨이 오를 때 수련 포인트를 1점 얻습니다. <a href="#member-cultivation">성장 기록 보기</a></li>
-          <li>비전 무공은 과거 개인 서사 전승 보상입니다. 현재 전승 목록에는 기존에 획득한 무공이 표시됩니다. <a href="#member-personal-story">개인 서사 보기</a></li>
-          <li>수련은 단계마다 1점이며 숙련은 최대 3단계입니다. 장착과 교체는 무료입니다.</li></ul></details>
-        ${persisted()?'':comparison([{id:fighter.id,skills:fighter.equipped}],[{id:fighter.id,skills:loadout}],[fighter])}`;
+        <details class="martial-guide"><summary>해금과 무공 포인트 획득</summary>
+          <ul><li>일반 무공은 레벨에 따라 자동 해금됩니다. 레벨이 오를 때 무공 포인트를 1점 얻습니다. <a href="#member-cultivation">성장 기록 보기</a></li>
+          <li>전승받은 비전 무공은 <a href="#member-personal-story">개인 서사</a>에서 확인할 수 있습니다.</li>
+          <li>숙련은 최대 3단계이며 단계마다 1점이 듭니다. 장착과 교체는 무료입니다.</li></ul></details>
+        ${persisted()||overflow()?'':comparison([{id:fighter.id,skills:fighter.equipped}],[{id:fighter.id,skills:loadout}],[fighter])}`;
+      const focus=findFocus(focusKey);
+      const fallback=focus?.disabled?findFocus(focusKey?.replace('train-','detail-')):null;
+      const restore=fallback||focus;
+      restore?.focus({preventScroll:true});
+      if(previousTop!=null&&restore)window.scrollBy(0,restore.getBoundingClientRect().top-previousTop);
     }
+
     root.onclick=event=>{
+      const filterButton=event.target.closest('[data-arts-filter]');
+      if(filterButton?.dataset.artsFilter){
+        filter=filterButton.dataset.artsFilter;
+        paint();
+        root.querySelector?.(`[data-arts-filter="${filter}"]`)?.focus({preventScroll:true});
+        return;
+      }
       const button=event.target.closest('[data-arts]');
       if(!button||button.disabled)return;
+      for(const detail of root.querySelectorAll('[data-martial-detail]')){
+        const key=detail.dataset.martialDetail;
+        if(detail.open)details.add(key);
+        else details.delete(key);
+      }
       const {arts,id,index,artsFocus}=button.dataset;
       if(arts==='family')family=id;
-      if(arts==='slot')slot=Number(index);
-      if(arts==='equip')selectSkill(id);
-      if(arts==='remove'){loadout.splice(Number(index),1);slot=loadout.length;}
+      if(arts==='slot')slot=slot===Number(index)?null:Number(index);
+      if(arts==='equip')toggleSkill(id);
+      if(arts==='remove'){loadout.splice(Number(index),1);slot=null;message='';}
       if(arts==='save'){
-        options.save([...loadout],detail=>{fighter=detail;loadout=[...detail.equipped];error='장착 저장 완료';paint();});
+        if(overflow()||!canWrite()||persisted())return;
+        options.save([...loadout],detail=>{fighter=detail;loadout=[...detail.equipped];slot=null;message='장착 저장 완료';paint();});
         return;
       }
       if(arts==='train'){
-        options.train(id,detail=>{fighter=detail;error=get(id).name+' 수련 완료';paint();restoreFocus('skill-'+id);});
+        options.train(id,detail=>{fighter=detail;message=get(id).name+' 숙련도 상승';paint(artsFocus,true);});
         return;
       }
-      paint();
-      if(artsFocus)restoreFocus(artsFocus);
+      paint(artsFocus);
     };
     paint();
   }
 
-  return {mount,comparison,profile,recommend,slotAction,combinationsFor};
+  return {mount,comparison,profile,recommend,slotAction,combinationsFor,tag,filterBar,sortedSkills,skillResources,known};
 })();

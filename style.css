@@ -408,32 +408,60 @@ button.primary:hover:not(:disabled) { filter: brightness(1.1); }
 .market-top-candidates { margin: .8rem 0; padding: .7rem .85rem; border: 1px solid #45594b; background: #202e25; border-radius: .4rem; }
 .market-top-candidates ul { display: flex; flex-wrap: wrap; gap: .35rem 1rem; padding: 0; margin: 0; list-style: none; }
 
-.martial-workshop { min-width: 0; display: grid; align-content: start; gap: 1rem; }
-.martial-head,.martial-card header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem .65rem; }
+.member-profile-layout { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); }
+.member-profile-header { grid-column: 1/-1; }
+.member-profile-stats { min-width: 0; overflow-x: auto; }
+@media (max-width: 840px) { .member-profile-layout { grid-template-columns: minmax(0,1fr); } }
+.martial-workshop { min-width: 0; display: grid; align-content: start; gap: .9rem; }
+.martial-head,.martial-card header,.martial-card-line {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: .25rem .65rem;
+}
+.martial-head h3 { margin: 0; }
 .martial-card header { padding: 0; margin: 0; width: 100%; border: 0; }
 .martial-loadout { padding: .75rem; border: 1px solid #54685a; background: #1d2b23; border-radius: 7px; }
-.martial-loadout ol,.martial-recommendations { margin: .45rem 0; padding-left: 1.3rem; }
-.martial-loadout li { margin-bottom: .3rem; }
-.martial-loadout li button:first-child { min-width: 7rem; text-align: start; }
-.martial-loadout [aria-pressed=true],.martial-workshop [data-arts=family][aria-pressed=true] { border-color: #e5c280; background: #443821; }
-.martial-loadout .action-destructive { margin-inline-start: .35rem; font-size: .8rem; }
-.martial-status { margin: .35rem 0; color: #dcccae; }
+.martial-kpis { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,7rem),1fr)); gap: .35rem; margin: 0 0 .85rem; }
+.martial-kpis > div { display: grid; gap: .12rem; padding: .45rem; border-radius: .35rem; background: #263a2f; }
+.martial-kpis dt { font-size: .75rem; color: #d1dace; }
+.martial-kpis dt small { display: block; font-size: .65rem; }
+.martial-kpis dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
+.martial-slots { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,6.5rem),1fr)); gap: .35rem; margin: .5rem 0; padding: 0; list-style: none; }
+.martial-slots li { display: flex; flex-direction: column; align-items: stretch; gap: .2rem; min-width: 0; }
+.martial-slots button:first-child { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .3rem; min-height: 2.4rem; text-align: start; }
+.martial-loadout [aria-pressed=true],.martial-filters [aria-pressed=true] { border-color: #e5c280; background: #443821; }
+.martial-slots .action-destructive,.martial-overflow button { font-size: .75rem; padding: .2rem .4rem; }
+.martial-overflow { display: flex; flex-wrap: wrap; gap: .7rem; list-style: none; padding: 0; }
+.martial-status { margin: .35rem 0 0; color: #dcccae; }
+.martial-recommendations { padding-left: 1.3rem; }
 .martial-recommendations li { margin-bottom: .35rem; }
 .martial-recommendations small { display: block; color: #bdd3c4; }
-.martial-cards { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,190px),1fr)); gap: .55rem; }
-.martial-card { display: grid; gap: .35rem; margin: 0; padding: .65rem; border: 1px solid #51554a; border-radius: 6px; background: #242922; }
-.martial-card p,.martial-card .controls,.martial-preview p { margin: 0; }
-.martial-card button,.martial-card summary { font-size: .82rem; }
+.martial-filters { display: flex; flex-wrap: wrap; gap: .3rem; margin-block: .35rem .55rem; }
+.martial-filters button { padding: .25rem .45rem; font-size: .8rem; }
+.martial-cards { display: grid; gap: .45rem; }
+.martial-card { display: grid; gap: .24rem; margin: 0; padding: .6rem; border: 1px solid #51554a; border-radius: 6px; background: #242922; }
+.martial-card p,.martial-preview p { margin: 0; }
+.martial-card button,.martial-card summary { font-size: .8rem; }
 .martial-card summary,.martial-guide summary { cursor: pointer; color: #dcd2bd; }
-.martial-card details[open] { display: grid; gap: .3rem; }
-.martial-card details p { margin-top: .35rem; }
-.martial-equipped { border-color: #d7b46d; box-shadow: inset 0 0 0 1px #d7b46355; }
-.martial-locked { background: #242622; }
+.martial-card details[open] { border-top: 1px solid #51554a; padding-top: .28rem; }
+.martial-card details p { margin-top: .35rem; font-size: .83rem; }
+.martial-effect { font-size: .9rem; }
+.martial-item-actions { display: flex; flex-wrap: wrap; gap: .35rem; justify-content: space-between; }
+.martial-item-actions button { padding: .25rem .48rem; }
+.martial-item-actions button[aria-pressed=true] { border-color: #ba9a5f; }
+.martial-item-actions .martial-train { border-color: #527b69; background: #23382f; }
+.martial-equipped { border-inline-start: 3px solid #d7b46d; }
+.martial-equipped-label,.martial-secret { color: #e6c581; }
+.martial-locked { background: #242622; color: #c7c6bc; }
 .martial-known { color: #a8dbc3; }
 .martial-locked-label { color: #c8bfaf; }
 .martial-shortage { color: #f3aa97; }
-.martial-tags { display: flex; flex-wrap: wrap; gap: .25rem; }
-.martial-tags span { padding: .12rem .35rem; background: #354339; color: #def0e2; border-radius: 3px; font-size: .74rem; }
+.martial-tag { display: inline-block; padding: .1rem .32rem; border-radius: .2rem; font-size: .72rem; white-space: nowrap; }
+.martial-tag-attack { background: #542e2c; color: #ffd1c5; }
+.martial-tag-defense { background: #263e59; color: #c5e3ff; }
+.martial-tag-control { background: #433358; color: #eed6ff; }
+.martial-tag-support { background: #254636; color: #c9f3d8; }
+.martial-tag-survival { background: #4b3d22; color: #ffdfa2; }
+.martial-tag-tactics { background: #28433f; color: #b8e8e2; }
+.martial-save { display: flex; justify-content: end; }
 .martial-guide,.martial-preview { padding: .65rem; border: 1px solid var(--line); border-radius: 6px; }
 .martial-guide p,.martial-guide ul,.martial-preview dl { margin: .5rem 0; }
 .martial-preview p { color: #e5c98d; }

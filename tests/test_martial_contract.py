@@ -1,6 +1,6 @@
 import unittest
 
-from campaign import Campaign
+from campaign import Campaign, unit
 from combat import SKILLS, skill_profile, skill_qi_cost
 import moonpa_prebattle as prebattle
 from moonpa_savegame import create_save, load_save
@@ -22,6 +22,12 @@ class MartialContractTest(unittest.TestCase):
         fighter.lv = 5
         original = game.member_detail(fighter.fid)
         self.assertEqual(original['slots'], 3)
+        self.assertEqual(original['max_qi'], unit(fighter, 0, 'front', ()).max_qi)
+        roster = prebattle.view(game)['roster']
+        planned = next(card for card in roster if card['id'] == fighter.fid)
+        self.assertEqual(planned['skill_catalog'], original['skills'])
+        self.assertEqual({s['id'] for s in planned['skills']},
+                         {s['id'] for s in original['skills'] if s['unlocked']})
         locked = [skill for skill in original['skills'] if not skill['unlocked']]
         self.assertTrue(locked)
         with self.assertRaises(ValueError):

@@ -75,6 +75,10 @@ for role,(base,name,power,cost,cooldown,note) in enumerate(_SECRET_ARTS):
     MODES[key]=base
 
 
+def combat_qi_capacity(inner_power):
+    return round(45 + inner_power * .55)
+
+
 def skill_qi_cost(key, rank=0):
     return max(0, SKILLS[key].cost - 2*rank)
 
@@ -130,7 +134,7 @@ class Unit:
 
     def __post_init__(self):
         self.max_hp = self.hp = round(100 + self.attrs[2] * 1.65)
-        self.max_qi = self.qi = round(45 + self.attrs[4] * .55)
+        self.max_qi = self.qi = combat_qi_capacity(self.attrs[4])
 
 
 class Battle:

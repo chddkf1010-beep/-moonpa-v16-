@@ -54,6 +54,14 @@ def unlocked(f):
     return ordinary+secret
 
 
+def skill_catalog(f):
+    available = unlocked(f)
+    return [dict(skill_description(key, f.mastery.get(key, 0)),
+                 secret=key in f.development.secret_arts, unlocked=key in available)
+            for key in (*ROLE_SKILLS[f.role], *f.development.secret_arts)
+            if key in SKILLS]
+
+
 def equipped(f):
     if f.equipped is not None:
         return tuple(x for x in f.equipped if x in unlocked(f))[:available_skill_slots(f.lv)]
@@ -294,6 +302,8 @@ def view(game,mode='attack',zid=None):
     diagnostics=None
     if lineup and len(lineup['formation'])==8:
         diagnostics=diagnose(ours,lineup['formation'])
+    for card, fighter in zip(ours, game.guild.fighters):
+        card['skill_catalog'] = skill_catalog(fighter)
     return dict(mode=mode,diagnosis=diagnostics,
                 briefing=(lineup.get('briefing') if lineup else None),
                 zone_id=zid,zones=[dict(id=z.zid,**site_details(z.zid),

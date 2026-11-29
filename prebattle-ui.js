@@ -26,6 +26,7 @@ function placeTacticalMember(entries, index, row, member) {
 
 const prebattleUI=(()=>{
   let view=null,plan=null,diagnosis=null,comparison=null,picked=null,baseFormation=[],briefing='',dirty=false;
+  const openSkills=new Set(), skillFilters=new Map();
   const clone=value=>JSON.parse(JSON.stringify(value));
   const selected=()=>plan.formation.filter(x=>Number.isInteger(x.id)&&x.id>0);
   const roster=()=>view?.roster||[];
@@ -56,6 +57,25 @@ const prebattleUI=(()=>{
     const f=roster().find(x=>x.id===id);
     return f?.[appointment+'_ability']?.label||'지정 필요';
   }
+  function skillPicker(fighter, entry) {
+    const filter=skillFilters.get(fighter.id)??'all';
+    const rows=martialUI.sortedSkills(fighter.skill_catalog??fighter.skills,entry.skills,fighter.level,filter);
+    return `<details data-pb-skill-picker ${openSkills.has(fighter.id)?'open':''}>
+      <summary>무공 변경 · ${entry.skills.map(skillLabel).map(escapeText).join(', ')||'없음'}</summary>
+      ${martialUI.filterBar(filter,'data-pb-skill-filter')}
+      <p class="prebattle-skill-count" role="status">현재 장착 ${entry.skills.length}/${fighter.slots}</p>
+      <p class="martial-shortage" data-pb-skill-error role="alert" hidden></p>
+      <div class="prebattle-skills">${rows.length?rows.map(skill=>{
+        const unlocked=martialUI.known(skill,fighter.level);
+        return `<label class="${unlocked?'':'prebattle-skill-locked'}">
+          <input type="checkbox" data-pb-skill="${escapeText(skill.id)}" ${entry.skills.includes(skill.id)?'checked':''}
+            ${unlocked?'':'disabled'}>
+          <span>${martialUI.tag(skill)}</span><span>${escapeText(skill.name)}</span>
+          <small>${unlocked?martialUI.skillResources(skill):'잠김 · Lv.'+skill.level+' 필요'}</small></label>`;
+      }).join(''):'<p class="muted-copy">이 역할의 무공이 없습니다.</p>'}</div>
+    </details>`;
+  }
+
   function render(){
     if(currentTab!=='warroom'||!view)return;
     const box=panel();
@@ -126,11 +146,7 @@ const prebattleUI=(()=>{
                   </select>
                 </div>
                 ${f?`<div class="prebattle-unit-details"><small>Lv ${f.level} · 전력 ${f.ca} · 무공 ${entry.skills.length}/${f.slots}</small>
-                  <details><summary>무공 변경 · ${entry.skills.map(skillLabel).map(escapeText).join(', ')||'없음'}</summary>
-                    <div class="prebattle-skills">${f.skills.map(skill=>`<label title="${escapeText(skill.note||'')}">
-                       <input type="checkbox" data-pb-skill="${skill.id}" ${entry.skills.includes(skill.id)?'checked':''}>
-                       ${escapeText(skill.name)} <small>내공 ${skill.cost} · 대기 ${skill.cooldown}</small></label>`).join('')}</div>
-                  </details></div>`:''}</article>`;
+                  ${skillPicker(f,entry)}</div>`:''}</article>`;
             }).join('')}</div>
             <details class="martial-guide" ${changedSkills?'open':''}>
               <summary>장착 무공 변경 미리보기</summary>
@@ -259,14 +275,35 @@ const prebattleUI=(()=>{
         const entry=plan.formation[index];
         if(entry){entry.row=e.target.value;updated();}
       };
-      slot.querySelectorAll('[data-pb-skill]').forEach(input=>input.onchange=e=>{
-        const entry=plan.formation[index],fighter=roster().find(f=>f.id===entry.id);
-        const key=e.target.dataset.pbSkill;
-        if(e.target.checked){
-          if(entry.skills.length>=fighter.slots){e.target.checked=false;notice('이 문파원의 무공 슬롯이 가득 찼습니다.');return;}
-          if(!entry.skills.includes(key))entry.skills.push(key);
-        }else entry.skills=entry.skills.filter(x=>x!==key);
+      const picker=slot.querySelector('[data-pb-skill-picker]');
+      if(!picker)return;
+      const entry=plan.formation[index],fighter=roster().find(f=>f.id===entry.id);
+      const error=picker.querySelector('[data-pb-skill-error]');
+      picker.ontoggle=()=>{
+        if(!picker.isConnected)return;
+        if(picker.open)openSkills.add(fighter.id);
+        else openSkills.delete(fighter.id);
+      };
+      picker.querySelectorAll('[data-pb-skill-filter]').forEach(button=>button.onclick=()=>{
+        if(busy)return;
+        const filter=button.dataset.pbSkillFilter;
+        openSkills.add(fighter.id);
+        skillFilters.set(fighter.id,filter);
+        render();
+        panel().querySelector(`[data-pb-slot="${index}"] [data-pb-skill-filter="${filter}"]`)?.focus({preventScroll:true});
+      });
+      picker.querySelectorAll('[data-pb-skill]').forEach(input=>input.onchange=()=>{
+        const key=input.dataset.pbSkill;
+        if(input.checked&&entry.skills.length>=fighter.slots){
+          input.checked=false;
+          error.textContent='장착 슬롯이 가득 찼습니다. 먼저 무공을 해제하세요.';
+          error.hidden=false;
+          return;
+        }
+        entry.skills=input.checked?[...entry.skills,key]:entry.skills.filter(id=>id!==key);
+        openSkills.add(fighter.id);
         updated();
+        panel().querySelector(`[data-pb-slot="${index}"] [data-pb-skill="${key}"]`)?.focus({preventScroll:true});
       });
     });
     root.querySelector('#pb-captain').onchange=e=>{

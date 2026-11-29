@@ -806,9 +806,12 @@ function showContractReview() {
 
 function showMember(f) {
   panel().onchange=null;
-  panel().innerHTML=`<div class="management-grid"><section class="wood">
+  panel().innerHTML=`<div class="management-grid member-profile-layout"><section class="wood member-profile-header">
   <div class="controls"><button id="member-back">명부로</button></div>
   <h2><span class="member-face">${portrait(f)}</span>${escapeText(f.name)} ${heroTag(f)}</h2>${f.notable?`<p class="muted-copy"><strong>고유 절기 ${escapeText(f.notable.skill)}</strong> — ${escapeText(f.notable.description)}</p><p class="muted-copy">전설 성장 기록: 승리 ${f.notable.progress?.wins||0}회 · 처치 ${f.notable.progress?.kills||0}명</p>`:''}<p>${f.role} · ${f.age}세 · Lv ${f.level} · 주급 ${money(f.wage)} · 계약 ${f.remaining}시즌 남음</p>
+  </section>
+  <aside class="wood martial-workshop" id="member-martial-arts"></aside>
+  <section class="wood member-profile-stats">
   ${f.renewal?.end_seasons.length?`<form id="member-renewal" class="member-training-focus">
     <h3>재계약 협상</h3>
     <small>계약 확정 시 새 주급이 즉시 적용됩니다.</small>
@@ -829,7 +832,8 @@ function showMember(f) {
   <table><thead><tr><th>능력</th><th>기본</th><th>특성 적용 후</th><th>역할 반영 비율</th><th>수련 배분</th></tr></thead><tbody>
   ${f.attributes.map(a=>`<tr><th scope="row">${attributes[a.key]}</th><td>${a.base}</td><td>${attributeTraitDisplay(a)}</td><td>${a.weight}%</td><td>${f.training_focus.allocation.find(x=>x.key===a.key)?.share??0}%</td></tr>`).join('')}</tbody></table>
   ${cultivationDetail(f)}
-  </section><aside class="wood martial-workshop" id="member-martial-arts"></aside></div>`;
+  </section></div>`;
+  const statsPanel=panel().querySelector('.member-profile-stats');
   if(f.epithets?.length){
     const badge=document.createElement('section');badge.className='personal-story';
     const title=document.createElement('h3');title.textContent='무인 별호 · 영구 보유';badge.append(title);
@@ -838,13 +842,13 @@ function showMember(f) {
       note.textContent=achievement.name+' ['+achievement.grade+'] ×'+achievement.count+
         ' · 획득 '+achievement.seasons.join(', ')+'시즌';badge.append(note);
     }
-    panel().querySelector('section.wood').append(badge);
+    statsPanel.append(badge);
   }
   const heritage=document.createElement('p');
   heritage.className='muted-copy';
   heritage.textContent='기연 비급 '+(f.kiyun_manuals||0)+'개 · 보유 특성 '+(f.traits||[]).length+
     '개 · 동료 인연 '+(f.bonds||[]).map(x=>x.name+' '+x.value).join(', ');
-  panel().querySelector('section.wood').append(heritage);
+  statsPanel.append(heritage);
   if(f.personal){
     const p=f.personal;
     const personal=document.createElement('section');
@@ -865,7 +869,7 @@ function showMember(f) {
         ' · '+event.outcome+' — '+event.story;
       personal.append(note);
     }
-    panel().querySelector('section.wood').append(personal);
+    statsPanel.append(personal);
   }
   const plans=[state.saved_attack,state.saved_defense].filter(Boolean);
   const row=plans.filter(plan=>plan.source==='arena'||(plan.season===state.season&&plan.week===state.week))

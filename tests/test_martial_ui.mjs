@@ -52,3 +52,35 @@ test('the workshop does not save automatically and commits ordered slots explici
   assert.deepEqual(saved,[['wall']]);
   assert.match(root.innerHTML,/장착 저장 완료/);
 });
+
+test('the workshop flags overflow and only saves after a slot is freed',()=>{
+  const strike=skill('strike',['단일 돌파'],{level:4});
+  const fighter={...member,level:4,max_qi:70,skills:[...member.skills,strike]};
+  const root={innerHTML:'',querySelectorAll:()=>[]};
+  const saved=[];
+  art.mount(root,fighter,{save:(skills,done)=>{
+    saved.push(skills);
+    done({...fighter,equipped:skills});
+  }});
+  const click=(arts,data={})=>root.onclick({target:{closest:selector=>
+    selector==='[data-arts]'?{dataset:{arts,...data}}:null}});
+  assert.match(root.innerHTML,/전 기술 1회 사용 기준<\/small><\/dt><dd>38/);
+  click('equip',{id:'strike'});
+  assert.match(root.innerHTML,/장착 슬롯을 1개 초과/);
+  assert.match(root.innerHTML,/data-arts-focus="save" disabled/);
+  click('save');
+  assert.deepEqual(saved,[]);
+  click('equip',{id:'taunt'});
+  click('save');
+  assert.deepEqual(saved,[['wall','strike']]);
+});
+
+test('filters classify actual effects and sort equipped before locked skills',()=>{
+  const arrow=skill('arrow',['후열 공격']);
+  const pin=skill('pin',['제어']);
+  const variant=skill('advanced_2_1',['후열 공격'],{mode:'pin',level:8,unlocked:false});
+  const rows=[variant,arrow,pin];
+  assert.equal(art.sortedSkills(rows,['pin'],5,'all')[0],pin);
+  assert.deepEqual(art.sortedSkills(rows,[],5,'control'),[pin]);
+  assert.deepEqual(art.sortedSkills(rows,[],5,'attack'),[arrow,variant]);
+});

@@ -14,7 +14,11 @@
 .prebattle-unit-details details{border-top:1px solid #514433;padding-top:7px}
 .prebattle-unit-details summary{font-size:13px;cursor:pointer;color:#e0c493}
 .prebattle-skills{display:grid;gap:7px;margin:8px 0}
-.prebattle-skills label{display:flex;flex-wrap:wrap;gap:5px;font-size:13px}
+.prebattle-skills label{display:grid;grid-template-columns:auto auto minmax(0,1fr);align-items:center;gap:4px;font-size:13px}
+.prebattle-skills label small{grid-column:2/-1}
+.prebattle-skill-count{margin:.25rem 0;font-size:.8rem}
+.prebattle-skills .prebattle-skill-locked{color:#c8bfaf}
+.prebattle-unit-details [data-pb-skill-error]{margin:.25rem 0;font-size:.78rem}
 .prebattle-skills small{font-size:11px}
 .prebattle-leader-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:8px 0 14px}
 .prebattle-leader-grid label{display:grid;gap:5px}
