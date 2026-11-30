@@ -1,4 +1,4 @@
-import { BattleCamera, drawScenery, material, paintMaterial, preference, savePreference, visualDuration } from './arena-visuals.mjs?v=stage1';
+import { BattleCamera, InfiltrationTrails, activeTaunts, openFrontLanes, drawScenery, material, paintMaterial, preference, savePreference, visualDuration } from './arena-visuals.mjs?v=readability1';
 import { Arena, isGroup } from './group-engine.mjs?v=enemy-tactics6-v40phase5b';
 import { eligibleBench, replaceDeployed, combatantStats } from './arena-bench.mjs?v=bench-details1';
 import { waitingMembers, moveAssignment } from './arena-assign.mjs?v=dual-deployment1';
@@ -33,6 +33,7 @@ const artColors={attack:'#ff9d78',defense:'#9dccff',heal:'#a8efaf',control:'#d6b
 const artKinds={attack:'공격',defense:'방어',heal:'회복',control:'제어',formation:'진형'};
 let seenArts=0,cutins=[],wallClock=0;
 const camera=new BattleCamera();
+const infiltration=new InfiltrationTrails();
 const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
 let intensity=preference();
 const visualLevel=()=>motionPreference.matches?'calm':intensity;
@@ -42,7 +43,7 @@ modePicker.value=intensity;
 modePicker.onchange=()=>{intensity=modePicker.value;savePreference(intensity);};
 
 function resetArts(){
-  seenArts=0;cutins=[];camera.reset();resultOpenAt=0;
+  seenArts=0;cutins=[];camera.reset();infiltration.reset();resultOpenAt=0;
   el('scene-caption').hidden=true;
   el('art-cutins').replaceChildren();
   el('art-cutins').classList.remove('flash');
@@ -910,26 +911,68 @@ function ground(){
 function frontLines(){
   const fronts=game?.fronts||[{x:390},{x:510}];
   fronts.forEach((front,side)=>{
+    const origin=side?510:390;
+    const x=front.x;
     const color=front.broken?'#ff7162':side?'#ffa583':'#9ae6bb';
+    const lanes=game?openFrontLanes(game,side):[];
+    const retreated=Math.abs(x-origin)>=14;
+    if(retreated){
+      ctx.fillStyle=front.broken?'#ff66541e':'#f4c17515';
+      ctx.fillRect(Math.min(x,origin),51,Math.abs(x-origin),349);
+      ctx.setLineDash([2,7]);
+      stroke(origin,51,origin,400,'#f4ead850');
+    }
     ctx.setLineDash(front.broken?[11,13,3,13]:[4,7]);
-    const x=front.x+(front.broken?Math.sin(visualTime*35)*4:0);
     for(let y=52;y<400;y+=21){
-      const opening=game?.lanes[side].some(lane=>lane.open&&Math.abs(lane.y-y-8)<23);
-      if(!opening)stroke(x,y,x+Math.sin(y*.034)*6,y+17,color,front.broken?3:2);
+      if(!lanes.some(lane=>Math.abs(lane.y-y-8)<27))
+        stroke(x,y,x+Math.sin(y*.034)*4,y+17,color,front.broken?3:2);
     }
     ctx.setLineDash([]);
-    for(const lane of game?.lanes[side]||[]){
-      if(!lane.open)continue;
-      stroke(x-9,lane.y,x+9,lane.y,'#fc9b70',2);
-      circle(x,lane.y,5,'#fc9b70');
+    for(const lane of lanes){
+      ctx.fillStyle='#f8785929';ctx.fillRect(x-21,lane.y-21,42,42);
+      stroke(x-20,lane.y-20,x+20,lane.y-20,'#ffae82',2);
+      stroke(x-20,lane.y+20,x+20,lane.y+20,'#ffae82',2);
+      text('틈',x,lane.y+5,13,'#ffdfbd');
     }
-    text(front.broken?'전선 붕괴':'전선',x,416,12,color);
+    const label=front.broken?'전열 붕괴':retreated?'전열 밀림':'전열';
+    text((side?'적군 ':'아군 ')+label,x,416,13,color);
   });
+}
+function tacticalLines(position){
+  const arrow=(from,to,color)=>{
+    const angle=Math.atan2(to.y-from.y,to.x-from.x),length=10;
+    for(const offset of [-.55,.55])stroke(to.x,to.y,to.x-length*Math.cos(angle+offset),
+      to.y-length*Math.sin(angle+offset),color,2.5);
+  };
+  ctx.save();
+  for(const path of infiltration.visible(visualTime)){
+    const color='#e2bdff';
+    ctx.globalAlpha=.85;
+    ctx.setLineDash([6,5]);
+    for(let i=1;i<path.length;i++)stroke(path[i-1].x,path[i-1].y+11,path[i].x,path[i].y+11,color,2.5);
+    ctx.setLineDash([]);
+    const [from,to]=path.slice(-2).map(point=>({...point,y:point.y+11}));
+    arrow(from,to,color);
+  }
+  ctx.globalAlpha=1;
+  const taunts=activeTaunts(game);
+  for(const {target,guard} of taunts){
+    const a=position(target),b=position(guard);
+    const from={x:a.x,y:a.y+12},to={x:b.x,y:b.y+12};
+    stroke(from.x,from.y,to.x,to.y,'#211915',5);
+    stroke(from.x,from.y,to.x,to.y,'#ffbc78',2.5);
+    arrow(from,to,'#ffbc78');
+    circle(from.x,from.y,5,'#ffbc78',false,2);
+  }
+  ctx.restore();
+  return new Set(taunts.map(({target})=>target.id));
 }
 const roleColors={guard:'#90caff',blade:'#ffb58c',bow:'#eed289',hex:'#ddb3ff',heal:'#94ebb2',dash:'#bca1e5'};
 function effects(now){
   if(!game)return;
   const level=visualLevel();
+  const groupBattle=isGroup(game.mode);
+  const labels=[], numbers=[];
   for(const effect of game.effects){
     const age=now-effect.at;
     const actor=game.units.find(unit=>unit.id===effect.actor);
@@ -937,9 +980,9 @@ function effects(now){
     const duration=visualDuration(profile,speed,level)/1000;
     // Arena time advances with speed. Convert the presentation duration back to that clock.
     const span=Math.max(.2,duration*speed);
-    if(age<0||age>Math.max(span,.62))continue;
+    if(age<0||age>Math.max(span,groupBattle&&effect.name?1:.62))continue;
     ctx.save();
-    if(age<=span&&level!=='calm'){
+    if(age<=span&&level!=='calm'&&(!groupBattle||!['taunt','breach','trail'].includes(effect.kind))){
       const p=age/span;
       const from={x:effect.x,y:effect.y-9},to={x:effect.tx,y:effect.ty-9};
       paintMaterial(ctx,profile,from,to,p,level==='cinematic'?3:1);
@@ -948,14 +991,45 @@ function effects(now){
       }
     }
     ctx.globalAlpha=Math.max(.05,1-age/.68);
-    if(effect.kind==='miss')text('빗나감',effect.tx,effect.ty-26-age*13,13,profile.color);
-    else if(effect.value>0&&age>.1)text((effect.kind==='heal'?'+':effect.kind==='shield'?'◈ ':'−')+
-      effect.value,effect.tx,effect.ty-23-age*37,15,profile.color);
-    if(effect.name&&age>.05&&age<.48&&
-       game.effects.findLast(other=>other.actor===effect.actor&&other.at===effect.at)===effect)
-      text(effect.name,effect.x,effect.y-46-age*12,14,profile.color);
+    const uniqueName=effect.name&&
+      game.effects.findLast(other=>other.actor===effect.actor&&other.at===effect.at)===effect;
+    if(!groupBattle){
+      if(effect.kind==='miss')text('빗나감',effect.tx,effect.ty-26-age*13,13,profile.color);
+      else if(effect.value>0&&age>.1)text((effect.kind==='heal'?'+':effect.kind==='shield'?'◈ ':'−')+
+        effect.value,effect.tx,effect.ty-23-age*37,15,profile.color);
+      if(uniqueName&&age>.05&&age<.48)text(effect.name,effect.x,effect.y-46-age*12,14,profile.color);
+      ctx.restore();
+      continue;
+    }
+    if(effect.kind==='miss'||(effect.value>0&&age>.1)){
+      const support=['shield','heal'].includes(effect.kind);
+      const label=effect.kind==='miss'?'빗나감':(effect.kind==='heal'?'+':effect.kind==='shield'?'◈ ':'−')+effect.value;
+      const entry={label,x:effect.tx,y:effect.ty-23-age*34,color:profile.color,alpha:ctx.globalAlpha,
+        priority:support?2:effect.kind==='miss'?0:1,size:support?13:10};
+      numbers.push(entry);
+    }
+    const basic=['strike','arrow'].includes(effect.kind);
+    if(uniqueName&&age>.05&&age<.95)
+      labels.push({label:effect.name,x:effect.x,y:effect.y-44,color:profile.color,
+        alpha:Math.min(1,(.98-age)*5),priority:basic?1:3,size:basic?12:16});
     ctx.restore();
   }
+  const occupied=[];
+  function print(entry){
+    const {label,alpha,size,color}=entry;
+    ctx.save();ctx.font='700 '+size+'px system-ui,sans-serif';
+    const width=ctx.measureText(label).width+10;
+    const x=Math.max(width/2,Math.min(900-width/2,entry.x));
+    const y=Math.max(50,Math.min(389,entry.y));
+    const blocked=occupied.some(box=>Math.abs(x-box.x)<(width+box.width)/2&&Math.abs(y-box.y)<size+4);
+    if(!blocked){
+      occupied.push({x,y,width});
+      ctx.globalAlpha=alpha;text(label,x,y,size,color);
+    }
+    ctx.restore();
+  }
+  labels.sort((a,b)=>b.priority-a.priority).slice(0,4).forEach(print);
+  numbers.sort((a,b)=>b.priority-a.priority).slice(0,level==='calm'?5:8).forEach(print);
 }
 function sprite(u,x,y,opacity=1) {
   const palette=u.side?['#d67956','#84372d','#48252d']:['#9bc6a1','#367762','#233d40'];
@@ -1091,9 +1165,12 @@ function draw(){
   if(isGroup(game?.mode??mode))frontLines();
   const preview=()=>({...Arena.create(battleConfig()), previewKey:JSON.stringify([lineup,terrain,mode,captain,deputy,loadout,opponent])});
   const view=game||idle|| (idle=preview());
+  const blend=isGroup(game?.mode)&&!game.finished?Math.min(1,elapsed/Arena.TICK):1;
+  const position=u=>({x:u.prevX+(u.x-u.prevX)*blend,y:u.prevY+(u.y-u.prevY)*blend});
+  const combatLive=game&&!game.finished;
+  const taunted=combatLive&&isGroup(game.mode)?tacticalLines(position):new Set();
   for(const u of [...view.units].sort((a,b)=>a.y-b.y)){
-    const blend=isGroup(game?.mode)&&!game.finished?Math.min(1,elapsed/Arena.TICK):1;
-    const x=u.prevX+(u.x-u.prevX)*blend,y=u.prevY+(u.y-u.prevY)*blend;
+    const {x,y}=position(u);
     if(u.shield>0||(u.barrier?.hp>0&&u.barrier.until>view.time))circle(x,y-10,24,'#94d4ff',false,2);
     if(u.hp){
       const active=game&&visualTime-u.actAt>=0&&visualTime-u.actAt<.34;
@@ -1110,14 +1187,12 @@ function draw(){
       ctx.fillStyle='#191724';ctx.fillRect(x-15,y+24,30,3);
       ctx.fillStyle='#d6b0ff';ctx.fillRect(x-15,y+24,30*Math.max(0,1-(u.cast.until-view.time)/.45),3);
     }
-    if(game&&u.hp&&u.tauntUntil>game.time){
-      const guard=game.units.find(f=>f.id===u.tauntedBy&&f.hp);
-      if(guard){stroke(x,y+8,guard.x,guard.y+8,'#ffc580ad',1);text('도발',x,y+38,13,'#ffc580');}
-    }else if(game&&u.hp&&u.stun>game.time)text('행동 중단!',x,y+38,13,'#ff9aae');
-    else if(game&&u.hp&&u.exposed>game.time)text(u.role==='bow'?'사수 노출!':'후열 침투!',x,y+46,13,'#ff967d');
-    else if(game&&u.hp&&u.weak>game.time)text('방어력 감소!',x,y+46,12,'#e1b3ff');
-    else if(game&&u.last==='heal'&&game.effects.some(e=>e.tx===u.x&&e.ty===u.y&&e.kind==='heal'&&visualTime-e.at<.65))
-      text('체력 회복!',x,y+46,12,'#a9ffc6');
+    if(combatLive&&u.hp){
+      if(taunted.has(u.id))text('도발',x,y+34,12,'#ffc580');
+      else if(u.stun>game.time)text('행동 중단',x,y+34,12,'#ff9aae');
+      else if(u.exposed>game.time)text(u.role==='bow'?'사수 노출':'후열 노출',x,y+34,12,'#ff967d');
+      else if(!isGroup(game.mode)&&u.weak>game.time)text('방어력 감소!',x,y+46,12,'#e1b3ff');
+    }
   }
   if(!game&&drag?.moved){
     const {x,y}=drag.point;
@@ -1131,7 +1206,10 @@ function draw(){
   const recentAlarms=game?.milestones.filter(row=>visualTime-row.time<2.5)||[];
   const alarm=recentAlarms.findLast(row=>row.type==='break'&&visualTime-row.time<1.05)||recentAlarms.findLast(row=>['break','infiltrate'].includes(row.type));
   el('alarm').hidden=!alarm;
-  if(alarm)el('alarm').textContent=alarm.type==='break'?'⚠ '+alarm.text.split('!')[0]+'!':'⚠ 후열 침투!';
+  if(alarm){
+    const label=alarm.type==='break'?alarm.text.split('!')[0]+'!':alarm.text;
+    if(el('alarm').textContent!==label)el('alarm').textContent=label;
+  }
 }
 let idle=null;
 function frame(now){
@@ -1140,7 +1218,7 @@ function frame(now){
   if(game&&isGroup(game.mode)&&!game.finished){
     elapsed+=delta*speed*camera.pace(now,visualLevel());
     while(elapsed>=Arena.TICK&&!game.finished){
-      Arena.tick(game);elapsed-=Arena.TICK;
+      Arena.tick(game);infiltration.read(game);elapsed-=Arena.TICK;
       camera.read(game,now,visualLevel(),speed);readArtEvents(now);refresh();
       if(camera.pace(now,visualLevel())<1)break;
     }

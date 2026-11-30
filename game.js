@@ -166,7 +166,7 @@ async function openTacticsArena(mode='attack',zone_id=null) {
     }
   };
   window.addEventListener('message',receive);
-  frame.src='moonpa-arena.html?v=enemy-tactics6-v40phase6b-stage1-month-battle1';
+  frame.src='moonpa-arena.html?v=enemy-tactics6-v40phase6b-stage1-month-battle1-readability1';
   screen.replaceChildren(frame);
   document.querySelector('#phase').textContent=frame.title;
   window.scrollTo(0,0);
@@ -245,7 +245,7 @@ function groupBattle(progression) {
     }
   };
   window.addEventListener('message',receive);
-  frame.src='moonpa-arena.html?v=enemy-tactics6-v40phase6b-stage1-month-battle1';
+  frame.src='moonpa-arena.html?v=enemy-tactics6-v40phase6b-stage1-month-battle1-readability1';
   screen.replaceChildren(frame);
   window.scrollTo(0,0);
 }
