@@ -1,3 +1,4 @@
+import { BattleCamera, drawScenery, material, paintMaterial, preference, savePreference, visualDuration } from './arena-visuals.mjs?v=stage1';
 import { Arena, isGroup } from './group-engine.mjs?v=enemy-tactics6-v40phase5b';
 import { eligibleBench, replaceDeployed, combatantStats } from './arena-bench.mjs?v=bench-details1';
 import { waitingMembers, moveAssignment } from './arena-assign.mjs?v=dual-deployment1';
@@ -30,9 +31,19 @@ const html=value=>String(value).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;
 const clock=t=>String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0');
 const artColors={attack:'#ff9d78',defense:'#9dccff',heal:'#a8efaf',control:'#d6b0ff',formation:'#9ee8eb'};
 const artKinds={attack:'공격',defense:'방어',heal:'회복',control:'제어',formation:'진형'};
-let seenArts=0,cutins=[],slowUntil=0,wallClock=0;
+let seenArts=0,cutins=[],wallClock=0;
+const camera=new BattleCamera();
+const motionPreference=matchMedia('(prefers-reduced-motion: reduce)');
+let intensity=preference();
+const visualLevel=()=>motionPreference.matches?'calm':intensity;
+let resultOpenAt=0;
+const modePicker=el('visual-intensity');
+modePicker.value=intensity;
+modePicker.onchange=()=>{intensity=modePicker.value;savePreference(intensity);};
+
 function resetArts(){
-  seenArts=0;cutins=[];slowUntil=0;
+  seenArts=0;cutins=[];camera.reset();resultOpenAt=0;
+  el('scene-caption').hidden=true;
   el('art-cutins').replaceChildren();
   el('art-cutins').classList.remove('flash');
 }
@@ -58,11 +69,10 @@ function readArtEvents(now){
   if(game.artEvents.length===seenArts)return;
   const newEvents=game.artEvents.slice(seenArts);
   seenArts=game.artEvents.length;
-  slowUntil=now+400;
-  for(const event of newEvents)cutins.push({event,at:now});
+  if(visualLevel()!=='calm')for(const event of newEvents)cutins.push({event,at:now});
 }
 function renderCutins(now){
-  cutins=cutins.filter(entry=>now-entry.at<800);
+  cutins=cutins.filter(entry=>visualLevel()!=='calm'&&now-entry.at<Math.round(980/Math.sqrt(speed)));
   const layer=el('art-cutins');
   layer.classList.toggle('flash',cutins.length>0);
   for(let side=0;side<2;side++){
@@ -82,7 +92,7 @@ function artEffects(now){
   for(const event of game.artEvents){
     if(game.time-event.time>event.duration)continue;
     const instant=cutins.find(e=>e.event===event);
-    const phase=instant?Math.min(1,(now-instant.at)/800):1;
+    const phase=instant?Math.min(1,(now-instant.at)/(980/Math.sqrt(speed))):1;
     const color=artColors[event.kind];
     const live=game.units.filter(u=>event.ids.includes(u.id)&&u.hp>0);
     ctx.save();
@@ -108,6 +118,9 @@ function artEffects(now){
           circle(x,impact,19,color,false,3);
           stroke(x-14,impact-7,x+12,impact+10,'#e1c7ff',3);
           stroke(x-10,impact+11,x+14,impact-6,'#e1c7ff',3);
+        }else if(['swordlight','poison','net','fog','cleanse','lotus','wedge','escort'].includes(event.key)){
+          const source=event.points[0]??{x,y};
+          paintMaterial(ctx,material({art:event.key}),source,{x,y},phase,visualLevel()==='cinematic'?3:1);
         }else if(event.kind==='attack'){
           for(let j=0;j<7;j++){
             const offset=j*8-24, q=Math.min(1,phase*1.95+j*.035);
@@ -559,6 +572,7 @@ function start(config){
   if(!isGroup(config.mode)&&!config.loadout.some(key=>skills[key].aim==='foe')){el('warning').textContent='공격 무공을 하나 이상 장착하세요.';return;}
   if(config.team.length&&!config.team.some(u=>u.line==='front')){el('warning').textContent='전열에 문파원을 한 명 이상 배치하세요.';return;}
   hideBattleReport();resetArts();recent=config;game=Arena.create(config);elapsed=0;visualTime=0;enemyAt=performance.now()+420;shownLogs=-1;
+  camera.start(game,performance.now(),visualLevel());
   el('warning').textContent='';refresh();
   el('status').closest('.scorebar').scrollIntoView({block:'start'});
 }
@@ -655,7 +669,8 @@ el('battle-skip').onclick=()=>{
   finishGroupBattleNow(game,Arena);
   elapsed=0;
   visualTime=game.time;
-  shownLogs=-1;
+  camera.reset();camera.ended=true;seenArts=game.artEvents.length;cutins=[];
+  resultOpenAt=0;shownLogs=-1;
   refresh();
 };
 document.querySelectorAll('[data-mode]').forEach(btn=>btn.onclick=()=>{
@@ -783,10 +798,13 @@ function refresh(){
     if(isGroup(game.mode)){
       battleReport=buildBattleReport(game);
       reportSide=0;reportSort='score';
-      el('result-show-report').onclick=openBattleReport;
-      openBattleReport();
+      el('result-show-report').onclick=()=>{resultOpenAt=0;openBattleReport();};
+      if(camera.cue?.type==='result'&&visualLevel()!=='calm')
+        resultOpenAt=camera.cue.at+camera.cue.duration;
+      else openBattleReport();
     }
   }
+  document.body.classList.toggle('arena-live',Boolean(game));
   const guards=isGroup(game?.mode)?game.units.filter(u=>u.role==='guard'&&u.side===0):[];
   el('guard-status').hidden=!guards.length;
   if(guards.length){
@@ -809,7 +827,10 @@ function updateCommands(){
       '<button data-target="'+u.id+'">'+html(u.name)+' · '+u.hp+' HP</button>').join('')+'</div>';
   panel.querySelectorAll('[data-skill]').forEach(btn=>btn.onclick=()=>{panel.dataset.skill=btn.dataset.skill;updateCommands();});
   panel.querySelectorAll('[data-target]').forEach(btn=>btn.onclick=()=>{
-    if(Arena.turn(game,key,Number(btn.dataset.target))){visualTime=game.time;enemyAt=performance.now()+420;refresh();}
+    if(Arena.turn(game,key,Number(btn.dataset.target))){
+      const now=performance.now();visualTime=game.time;enemyAt=now+420;
+      camera.read(game,now,visualLevel(),speed);refresh();
+    }
   });
 }
 function stroke(x,y,tx,ty,color,width=1){
@@ -823,14 +844,6 @@ function text(value,x,y,size,color){
   ctx.font='700 '+size+'px system-ui,sans-serif';ctx.textAlign='center';
   ctx.strokeStyle='#0f1714';ctx.lineWidth=3;ctx.strokeText(value,x,y);ctx.fillStyle=color;ctx.fillText(value,x,y);
 }
-const groundPalette={
-  field:['#354431','#565039','#574333'],
-  forest:['#24392d','#34442e','#453d2d'],
-  mountain:['#3e4650','#514b47','#59483e'],
-  river:['#344a40','#314950','#584438'],
-  gate:['#3c4039','#575249','#584238'],
-  gorge:['#463934','#584233','#513832']
-};
 const obstacles={
   forest:{label:'나무 군락',base:'#21382b',detail:'#46684a',path:'#776446'},
   mountain:{label:'암벽',base:'#434550',detail:'#787b81',path:'#867866'},
@@ -873,14 +886,15 @@ function drawObstacle(key,wall){
   }
 }
 
+const scenery=new Map();
 function ground(){
   const terrainKey=isGroup(game?.mode??mode)?(game?.terrain??terrain):'field';
-  const [ally,middle,enemy]=groundPalette[terrainKey];
-  const bg=ctx.createLinearGradient(0,0,900,430);
-  bg.addColorStop(0,ally);bg.addColorStop(.52,middle);bg.addColorStop(1,enemy);
-  ctx.fillStyle=bg;ctx.fillRect(0,0,900,430);
-  for(let x=0;x<900;x+=30)stroke(x,0,x,430,'#f7e2b714');
-  for(let y=0;y<430;y+=30)stroke(0,y,900,y,'#f7e2b714');
+  if(!scenery.has(terrainKey)){
+    const layer=document.createElement('canvas');layer.width=900;layer.height=430;
+    drawScenery(layer.getContext('2d'),terrainKey);
+    scenery.set(terrainKey,layer);
+  }
+  ctx.drawImage(scenery.get(terrainKey),0,0);
   ctx.fillStyle='#160f1430';ctx.fillRect(0,0,245,430);ctx.fillRect(655,0,245,430);
   const wall=Arena.obstruction(terrainKey);
   if(wall)drawObstacle(terrainKey,wall);
@@ -910,52 +924,34 @@ function frontLines(){
     text(front.broken?'전선 붕괴':'전선',x,416,12,color);
   });
 }
-const hues={strike:'#ffe1a5',arrow:'#ffd079',hex:'#db9dff',heal:'#83ffb1',shield:'#8acbff',link:'#ffa080',breach:'#ff5447',miss:'#dce5db',taunt:'#ffc580',ambush:'#ff8bac',trail:'#d9a7fa'};
+const roleColors={guard:'#90caff',blade:'#ffb58c',bow:'#eed289',hex:'#ddb3ff',heal:'#94ebb2',dash:'#bca1e5'};
 function effects(now){
   if(!game)return;
-  for(const e of game.effects){
-    const age=now-e.at;
-    if(age<0||age>1.1)continue;
-    const color=hues[e.kind];
-    ctx.save();ctx.globalAlpha=Math.max(0,1-age/1.15);ctx.shadowColor=color;ctx.shadowBlur=14;
-    if(e.kind==='miss'){text('빗나감',e.tx,e.ty-28-age*14,13,color);
-    }else if(e.kind==='trail'){
-      ctx.globalAlpha*=Math.max(0,1-age/.55)*.55;
-      const u=game.units.find(unit=>unit.id===e.actor);
-      if(u)sprite(u,e.tx,e.ty,.8);
-      stroke(e.x,e.y,e.tx,e.ty,color,4);
-    }else if(e.kind==='taunt'){
-      circle(e.x,e.y,25+age*75,color,false,3);
-      ctx.setLineDash([4,5]);stroke(e.x,e.y,e.tx,e.ty,color,2);ctx.setLineDash([]);
-    }else if(e.kind==='ambush'){
-      stroke(e.x-10,e.y+9,e.tx+13,e.ty-14,color,4);
-      stroke(e.x-4,e.y-16,e.tx+10,e.ty+9,'#ffe4d4',3);
-      circle(e.tx,e.ty,12+age*24,color);
-    }else if(e.kind==='arrow'){
-      const p=Math.min(1,age/.33),x=e.x+(e.tx-e.x)*p,y=e.y+(e.ty-e.y)*p;
-      stroke(x-(e.tx-e.x)*.13,y-(e.ty-e.y)*.13,x,y,color,3);circle(x,y,4,color,true);
-      if(p===1)circle(e.tx,e.ty,8+age*18,color);
-    }else if(e.kind==='breach'){
-      const angle=Math.atan2(e.ty-e.y,e.tx-e.x);
-      ctx.setLineDash([9,6]);stroke(e.x,e.y,e.tx,e.ty,color,4);ctx.setLineDash([]);
-      stroke(e.tx,e.ty,e.tx-20*Math.cos(angle-.48),e.ty-20*Math.sin(angle-.48),color,4);
-      stroke(e.tx,e.ty,e.tx-20*Math.cos(angle+.48),e.ty-20*Math.sin(angle+.48),color,4);
-    }else if(e.kind==='strike'||e.kind==='link'){
-      ctx.beginPath();ctx.arc(e.tx,e.ty,15+age*31,-.95,1.34);ctx.strokeStyle=color;ctx.lineWidth=5;ctx.stroke();
-      stroke(e.tx-17,e.ty+12,e.tx+19,e.ty-14,color,2);
-      if(e.kind==='link')circle(e.tx,e.ty,9+age*39,color);
-    }else{
-      stroke(e.x,e.y,e.tx,e.ty,color,e.kind==='heal'?2:1);
-      circle(e.tx,e.ty,13+age*35,color,false,e.kind==='shield'?4:2);
-      circle(e.tx,e.ty,6+age*26,color);
-      if(e.kind==='hex')text('封',e.tx,e.ty+7,20,color);
-      if(e.kind==='heal')text('+',e.tx,e.ty+7,20,color);
+  const level=visualLevel();
+  for(const effect of game.effects){
+    const age=now-effect.at;
+    const actor=game.units.find(unit=>unit.id===effect.actor);
+    const profile=material({kind:effect.kind,role:actor?.role});
+    const duration=visualDuration(profile,speed,level)/1000;
+    // Arena time advances with speed. Convert the presentation duration back to that clock.
+    const span=Math.max(.2,duration*speed);
+    if(age<0||age>Math.max(span,.62))continue;
+    ctx.save();
+    if(age<=span&&level!=='calm'){
+      const p=age/span;
+      const from={x:effect.x,y:effect.y-9},to={x:effect.tx,y:effect.ty-9};
+      paintMaterial(ctx,profile,from,to,p,level==='cinematic'?3:1);
+      if(effect.kind==='trail'&&actor){
+        ctx.globalAlpha=(1-p)*.43;sprite(actor,effect.tx,effect.ty,.8);
+      }
     }
-    ctx.shadowBlur=0;
-    if(e.name&&age>.03&&age<.72&&
-       game.effects.findLast(other=>other.actor===e.actor&&other.at===e.at)===e)
-      text(e.name,e.x,e.y-44-age*13,14,color);
-    if(age>.23&&e.value>0)text((e.kind==='heal'?'+':e.kind==='shield'?'◈ ':'−')+e.value,e.tx,e.ty-20-age*38,15,color);
+    ctx.globalAlpha=Math.max(.05,1-age/.68);
+    if(effect.kind==='miss')text('빗나감',effect.tx,effect.ty-26-age*13,13,profile.color);
+    else if(effect.value>0&&age>.1)text((effect.kind==='heal'?'+':effect.kind==='shield'?'◈ ':'−')+
+      effect.value,effect.tx,effect.ty-23-age*37,15,profile.color);
+    if(effect.name&&age>.05&&age<.48&&
+       game.effects.findLast(other=>other.actor===effect.actor&&other.at===effect.at)===effect)
+      text(effect.name,effect.x,effect.y-46-age*12,14,profile.color);
     ctx.restore();
   }
 }
@@ -1014,7 +1010,6 @@ const cardArtwork = {"guard":"data:image/webp;base64,UklGRuAQAABXRUJQVlA4INQQAAA
 const portraits=Object.fromEntries(Object.entries(cardArtwork).map(([role,src])=>{
   const image=new Image();image.src=src;return [role,image];
 }));
-const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)');
 const cardMotion=(u,now,enabled)=>{
   const attack=now-(u.attackAt??-10),hit=now-u.hitAt,breach=now-(u.breachedAt??-10);
   return {
@@ -1027,14 +1022,20 @@ const cardMotion=(u,now,enabled)=>{
 };
 function card(u,x,y,leader,now){
   const captain=u.id===leader.captain, deputy=u.id===leader.deputy;
-  const motion=cardMotion(u,now,!reducedMotion.matches);
+  const motion=cardMotion(u,now,visualLevel()!=='calm');
   const large=!isGroup(game?.mode??mode);
   const width=(large?52:40)*(captain?1.07:1),height=(large?62:47)*(captain?1.07:1);
-  const center=x+motion.lunge, top=y-height+9+(u.hp?0:4);
+  const center=x+motion.lunge+motion.shake*.7, top=y-height+9+(u.hp?0:6);
   const left=center-width/2;
   const border=!u.hp?'#77847a':motion.breach?'#ff675d':captain?'#f4c76c':deputy?'#7dc9ff':u.side?'#e1866d':'#8cbe9f';
   ctx.save();
-  ctx.globalAlpha=u.hp?1:.60;
+  const knocked=camera.defeated.get(u.id);
+  const fall=knocked==null?1:Math.min(1,(wallClock-knocked)/470);
+  const hiding=u.hp&&u.role==='dash'&&['edge','cross'].includes(u.flank);
+  ctx.globalAlpha=u.hp?(hiding?.55:1):.66-fall*.3;
+  if(!u.hp&&visualLevel()!=='calm'){
+    ctx.translate(x,y);ctx.rotate((u.side?1:-1)*.21*fall);ctx.translate(-x,-y+7*fall);
+  }
   ctx.fillStyle='#142019';
   ctx.beginPath();ctx.roundRect(left,top,width,height,5);ctx.fill();
   ctx.save();
@@ -1070,7 +1071,20 @@ function card(u,x,y,leader,now){
 }
 
 function draw(){
+  const level=visualLevel(), shot=camera.frame(wallClock,level);
+  const scene=el('scene-caption');
+  scene.hidden=!shot.active||shot.active.type==='art';
+  if(!scene.hidden){
+    if(scene.textContent!==shot.active.label)scene.textContent=shot.active.label;
+    scene.dataset.cue=shot.active.type;
+    scene.dataset.outcome=String(game?.winner??'');
+  }
   ground();
+  ctx.save();
+  if(game&&shot.zoom>1){
+    ctx.translate(shot.x,shot.y);ctx.scale(shot.zoom,shot.zoom);ctx.translate(-shot.x,-shot.y);
+    ground();
+  }
   artEffects(wallClock);
   if(isGroup(game?.mode??mode))frontLines();
   const preview=()=>({...Arena.create(battleConfig()), previewKey:JSON.stringify([lineup,terrain,mode,captain,deputy,loadout,opponent])});
@@ -1079,6 +1093,12 @@ function draw(){
     const blend=isGroup(game?.mode)&&!game.finished?Math.min(1,elapsed/Arena.TICK):1;
     const x=u.prevX+(u.x-u.prevX)*blend,y=u.prevY+(u.y-u.prevY)*blend;
     if(u.shield>0||(u.barrier?.hp>0&&u.barrier.until>view.time))circle(x,y-10,24,'#94d4ff',false,2);
+    if(u.hp){
+      const active=game&&visualTime-u.actAt>=0&&visualTime-u.actAt<.34;
+      ctx.save();ctx.globalAlpha=active?.96:.42;
+      ctx.beginPath();ctx.ellipse(x,y+7,active?21:17,active?8:5,0,0,Math.PI*2);
+      ctx.strokeStyle=roleColors[u.role];ctx.lineWidth=active?2.5:1.4;ctx.stroke();ctx.restore();
+    }
     card(u,x,y,view.leaders[u.side],game?visualTime:0);
     if(!game&&isGroup(mode)&&u.side===0&&(selected===u.id||drag?.member?.id===u.id)){
       ctx.strokeStyle='#ffe095';ctx.lineWidth=2;
@@ -1105,6 +1125,7 @@ function draw(){
   }
   ctx.globalAlpha=1;
   effects(visualTime);
+  ctx.restore();
   const recentAlarms=game?.milestones.filter(row=>visualTime-row.time<2.5)||[];
   const alarm=recentAlarms.findLast(row=>row.type==='break'&&visualTime-row.time<1.05)||recentAlarms.findLast(row=>['break','infiltrate'].includes(row.type));
   el('alarm').hidden=!alarm;
@@ -1115,18 +1136,24 @@ function frame(now){
   wallClock=now;
   const delta=Math.min(.1,(now-(last||now))/1000);last=now;
   if(game&&isGroup(game.mode)&&!game.finished){
-    elapsed+=delta*(now<slowUntil?.2:speed);
+    elapsed+=delta*speed*camera.pace(now,visualLevel());
     while(elapsed>=Arena.TICK&&!game.finished){
-      Arena.tick(game);elapsed-=Arena.TICK;refresh();
-      const previous=seenArts;readArtEvents(now);
-      if(previous!==seenArts)break;
+      Arena.tick(game);elapsed-=Arena.TICK;
+      camera.read(game,now,visualLevel(),speed);readArtEvents(now);refresh();
+      if(camera.pace(now,visualLevel())<1)break;
     }
     visualTime=game.time+elapsed;
   }else if(game&&!isGroup(game.mode)&&!game.finished){
-    if(Arena.current(game).side===1&&now>=enemyAt){Arena.enemyTurn(game);visualTime=game.time;enemyAt=now+350/speed;refresh();}
+    if(Arena.current(game).side===1&&now>=enemyAt){
+      Arena.enemyTurn(game);visualTime=game.time;enemyAt=now+350/speed;
+      camera.read(game,now,visualLevel(),speed);refresh();
+    }
     visualTime=Math.max(game.time,visualTime+delta*speed);
   }else visualTime+=delta*speed;
   if(!game&&idle?.previewKey!==JSON.stringify([lineup,terrain,mode,captain,deputy,loadout,opponent]))idle=null;
+  if(resultOpenAt&&game?.finished&&(now>=resultOpenAt||visualLevel()==='calm')){
+    resultOpenAt=0;openBattleReport();
+  }
   renderCutins(now);draw();requestAnimationFrame(frame);
 }
 setup();refresh();requestAnimationFrame(frame);

@@ -113,6 +113,7 @@ async function openTacticsArena(mode='attack',zone_id=null) {
   currentTab='warroom';
   let sessionMode=mode,sessionZone=config.zone;
   const frame=document.createElement('iframe');
+  frame.className='campaign-arena';
   frame.title='연무장 · '+(mode==='defense'?'방어전':'점령전')+' 전술 편성';
   frame.style.cssText='display:block;width:100%;height:90vh;border:0';
   const send=message=>frame.contentWindow?.postMessage(message,location.origin);
@@ -165,7 +166,7 @@ async function openTacticsArena(mode='attack',zone_id=null) {
     }
   };
   window.addEventListener('message',receive);
-  frame.src='moonpa-arena.html?v=enemy-tactics6-v40phase6b';
+  frame.src='moonpa-arena.html?v=enemy-tactics6-v40phase6b-stage1';
   screen.replaceChildren(frame);
   document.querySelector('#phase').textContent=frame.title;
   window.scrollTo(0,0);
@@ -218,6 +219,7 @@ function groupBattle(progression) {
     return;
   }
   const frame=document.createElement('iframe');
+  frame.className='campaign-arena';
   frame.title=heading;
   frame.style.cssText='display:block;width:100%;height:90vh;border:0';
   const send=message=>frame.contentWindow?.postMessage(message,location.origin);
@@ -243,7 +245,7 @@ function groupBattle(progression) {
     }
   };
   window.addEventListener('message',receive);
-  frame.src='moonpa-arena.html?v=enemy-tactics6-v40phase6b';
+  frame.src='moonpa-arena.html?v=enemy-tactics6-v40phase6b-stage1';
   screen.replaceChildren(frame);
   window.scrollTo(0,0);
 }
@@ -325,7 +327,14 @@ function describe(skill) {
     `내공 ${skill.cost}`, `재사용 대기 ${skill.cooldown}라운드`].filter(Boolean).join(' · ');
 }
 
-const effects = {wall:'방패진', guard:'방어', ward:'호신', taunt:'도발', stun:'기절',
+const roundVisuals=import('./arena-visuals.mjs?v=stage1');
+let roundIntensity='standard', roundPreferenceLoaded=false;
+roundVisuals.then(visuals=>{
+  if(!roundPreferenceLoaded){roundIntensity=visuals.preference();roundPreferenceLoaded=true;}
+}).catch(()=>{});
+const roundLevel=()=>matchMedia('(prefers-reduced-motion: reduce)').matches?'calm':roundIntensity;
+
+const effects = {secret_wall:'현천 방패진',secret_curse:'공격력 −65%',wall:'방패진', guard:'방어', ward:'호신', taunt:'도발', stun:'기절',
   notable_seal:'무공 봉인', zhuge_power:'호법진', legend_speed:'천기삼변', legend_barrier:'생사윤회', legend_redirect:'부동명왕',
   curse:'공격력 −50%', veil:'은신', riposte:'반격', valor:'무투가'};
 
@@ -334,8 +343,9 @@ function battle(from = null) {
   playback++; screen.onchange = null;
   const b = state.battle, done = b.winner !== null;
   document.querySelector('#phase').textContent = b.kind==='elite' ? '정예 임무 전투' : b.practice ? '모의전' : '점령전';
-  const teams = [1,0].map(side => `<div class="side"><h3>${side ? (b.kind==='elite'?'시련의 적':'수비측') : '아군'}</h3><div class="team">
-    ${b.units.filter(u=>u.side===side).map(u=>`<article class="unit ${u.hp ? '' : 'muted'}" data-unit="${u.id}">
+  const teams = (side,row) => `<div class="round-lane-circle"><div class="team">
+    ${b.units.filter(u=>u.side===side&&u.row===row).map(u=>`<article class="unit ${u.hp ? '' : 'muted'}"
+    data-unit="${u.id}" data-role="${u.role_id}" ${u.effects.includes('veil')?'data-battle-stealth':''}>
     <div class="portrait" aria-hidden="true"><span>${u.role.slice(0,1)}</span>${portrait(u)}<b class="float"></b></div>
     <strong>${u.name}</strong>${u.notable?`<small class="hero-tag ${u.notable.rarity==='legend'?'hero-legend':'hero-named'}">${u.notable.rarity==='legend'?'전설':'네임드'} · ${escapeText(u.notable.skill)}</small>`:''}<small>${u.row==='front' ? '전열' : '후열'} · <span class="hp">${u.hp}/${u.max_hp}</span> 체력</small>
     <progress class="health" value="${u.hp}" max="${u.max_hp}"></progress><small><span class="energy">${u.qi}/${u.max_qi}</span> 내공</small>
@@ -344,13 +354,22 @@ function battle(from = null) {
     ${!side && u.hp && !done && !playing ? `<select class="skill" aria-label="무공"><option value="">행동 선택</option>${Object.entries(u.options).map(([k,ids])=>`<option value="${k}" ${ids.length?'':'disabled'}>${state.skills[k].name}</option>`).join('')}</select>
     <select class="target" aria-label="대상" disabled></select><button class="info" type="button">무공 정보</button><small class="tip" hidden></small>` : ''}
     ${done && !playing ? `<small>가한 피해 ${u.damage} · 받은 피해 ${u.hit_taken} · 치유량 ${u.healing}</small>` : ''}
-    </article>`).join('')}</div></div>`).join('');
+    </article>`).join('')}</div></div>`;
   const result = state.result;
+  const zoneOwner=state.zones?.find(z=>z.id===result?.zone)?.owner_name;
+  const defending=zoneOwner===state.guild_name?null:zoneOwner;
+  const stage=`<section class="round-field" data-terrain="${escapeText(b.environment?.terrain.id??'plain')}">
+    <div class="round-banners"><h3><i class="sect-banner" aria-hidden="true">門</i>${escapeText(state.guild_name??'아군')}</h3>
+      <h3 class="round-enemy"><i class="sect-banner" aria-hidden="true">門</i>${escapeText(b.kind==='elite'?'시련의 적':defending??'수비측')}</h3></div>
+    <div class="round-scene" role="status" hidden></div>
+    ${['front','back'].map(row=>`<h3 class="round-lane-label">${row==='front'?'전열':'후열'}</h3>
+      <div class="round-lane">${teams(0,row)}${teams(1,row)}</div>`).join('')}</section>`;
   const eliteSummary=result?.elite ? escapeText(result.title)+' · '+escapeText(result.outcome)+' · 보상 '+money(result.gross)+' · 준비비 '+money(result.cost)+' — '+escapeText(result.summary) : '';
-  screen.innerHTML = `<h2 id="round">${b.kind==='elite'?escapeText(b.title)+' · ':''}${b.round} / 20 라운드</h2>${b.environment?`<p class="muted-copy">유행 병법: ${escapeText(b.environment.trend.name)} · ${escapeText(b.environment.trend.description)} / 전장: ${escapeText(b.environment.terrain.name)} · ${escapeText(b.environment.terrain.description)} / 적 전술: ${escapeText(b.environment.tactic.name)}</p>`:''}<div id="initiative" aria-label="행동 순서"></div><p id="action" aria-live="polite"></p>${teams}
-    <div class="controls"><label>연출 속도 <select id="speed"><option value="1">1배속</option><option value="2">2배속</option><option value="4">4배속</option><option value="0">즉시</option></select></label>
+  screen.innerHTML = `<h2 id="round">${b.kind==='elite'?escapeText(b.title)+' · ':''}${b.round} / 20 라운드</h2>${b.environment?`<p class="muted-copy">유행 병법: ${escapeText(b.environment.trend.name)} · ${escapeText(b.environment.trend.description)} / 전장: ${escapeText(b.environment.terrain.name)} · ${escapeText(b.environment.terrain.description)} / 적 전술: ${escapeText(b.environment.tactic.name)}</p>`:''}<div id="initiative" aria-label="행동 순서"></div><p id="action" aria-live="polite"></p>${stage}
+    <div class="controls"><label>관전 속도 <select id="speed"><option value="1">1배속</option><option value="2">2배속</option><option value="4">4배속</option><option value="0">즉시</option></select></label>
+    <label>연출 <select id="round-intensity" aria-label="전투 연출 강도"><option value="calm">간결</option><option value="standard">표준</option><option value="cinematic">극적</option></select></label>
     ${playing ? '<button id="skip">즉시 결과 보기</button>' : ''}</div>
-    ${playing ? "" : done ? `<div class="panel result"><h3>${b.winner===0?'공격측 승리':'방어측 승리'}</h3>
+    ${playing ? "" : done ? `<div class="panel result round-result" data-outcome="${b.winner}"><h3>${b.winner===0?'아군 승리':'아군 패배'}</h3>
       <p>${result.elite?eliteSummary:result.practice?'모의전 종료 · 문파 상태 유지':`${siteName(result.zone,result.zone_name)} · ${result.success?'점령 성공':'점령 실패'} · 주간 현금 변동 ${result.cash_change}냥${result.released===null?'':' · 기존 구역 '+result.released+' 반납'}`}</p>
       ${result.participants ? `<small>${result.participants.filter(x=>x.side===0).map(x=>`#${x.id} 경험치 +${x.xp}${x.injured ? ', 부상 '+x.injured+'주' : ''}${x.legendary_awakened?' · 전설 각성!':''}`).join(' / ')}</small>` : ''}</div>
       <div class="controls"><button id="replay">재생</button><button id="again" class="primary">${result.elite?(state.elite_play?.next_attack?"전리품 확정 · 점령전 계속":"전리품 확정 · 월간 진행"):"문파 운영"}</button></div>`
@@ -361,6 +380,12 @@ function battle(from = null) {
   bindPortraits();
   const control = screen.querySelector('#speed');
   control.value = String(speed);
+  const intensityControl=screen.querySelector('#round-intensity');
+  intensityControl.value=roundIntensity;
+  intensityControl.onchange=()=>{
+    roundIntensity=intensityControl.value;roundPreferenceLoaded=true;
+    roundVisuals.then(visuals=>visuals.savePreference(roundIntensity)).catch(()=>{});
+  };
   control.onchange = () => {
     speed = Number(control.value);
     if (playing && !speed) render();
@@ -437,97 +462,139 @@ function updateCards(snapshot) {
     card.querySelector('.energy').textContent = `${unit.qi}/${energy.max}`;
     card.querySelector('.effects').textContent = unit.effects.map(k=>effects[k]).join(' · ');
     card.classList.toggle('muted',!unit.hp);
+    card.toggleAttribute('data-battle-stealth',unit.effects.includes('veil'));
   }
 }
 
-const melee = new Set(['hit','strike','fang','riposte']);
-const motes = {arrow:'➶',pin:'⟐',curse:'✦',ward:'◈',heal:'✚',cleanse:'✧',taunt:'❗'};
-const impactKinds = new Set(['damage','critical','miss','resist','reflection','heal','buff','debuff']);
+const impactKinds=new Set(['damage','critical','miss','resist','reflection','heal','buff','debuff','knockout']);
+const waitVisual=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 
-async function animateImpact(event, source, target) {
-  if (!source || !target || !speed || !impactKinds.has(event.kind) ||
-      matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  const origin = source.querySelector('.portrait').getBoundingClientRect();
-  const end = target.querySelector('.portrait').getBoundingClientRect();
-  const y = end.top + end.height/2 - origin.top - origin.height/2;
-  const x = end.left + end.width/2 - origin.left - origin.width/2;
-  const charge = melee.has(event.skill) && event.kind !== 'reflection'
-    && ['damage','critical','miss'].includes(event.kind);
-  const mote = event.kind==='reflection' ? '↯' : motes[event.skill];
-  if (!charge && !mote && source !== target) return;
-  const sprite = document.createElement('div');
-  sprite.className = charge ? 'battle-sprite portrait' : 'battle-sprite battle-mote';
-  sprite.dataset.skill = event.skill;
-  sprite.dataset.kind = event.kind;
-  if (charge) {
-    const face = source.querySelector('.portrait');
-    const visible = face.querySelector('img.loaded, .portrait-atlas');
-    sprite.append((visible || face.querySelector('span')).cloneNode(true));
+function roundCue(text,token,duration){
+  const banner=screen.querySelector('.round-scene');
+  if(!banner||roundLevel()==='calm'||!speed)return;
+  banner.textContent=text;banner.hidden=false;
+  const mark=String(performance.now());
+  banner.dataset.mark=mark;
+  setTimeout(()=>{if(token===playback&&banner.dataset.mark===mark)banner.hidden=true;},duration);
+}
+
+function animateImpact(visuals,event,source,targets,profile,ms,token){
+  if(!ms||roundLevel()==='calm'||!source||!targets.length)return Promise.resolve();
+  const bounds=card=>card.querySelector('.portrait').getBoundingClientRect();
+  const point=card=>{const box=bounds(card);return {x:box.left+box.width/2,y:box.top+box.height/2};};
+  const origin=point(source),ends=targets.map(point);
+  const overlay=document.createElement('canvas');
+  overlay.className='round-fx-layer';overlay.setAttribute('aria-hidden','true');
+  const scale=Math.min(2,devicePixelRatio||1);
+  overlay.width=innerWidth*scale;overlay.height=innerHeight*scale;
+  const context=overlay.getContext('2d');
+  if(!context)return Promise.resolve();
+  context.scale(scale,scale);
+  screen.append(overlay);
+  const {x,y}=ends[0];
+  if(profile.lunge&&source!==targets[0]&&source.animate){
+    const dx=Math.max(-25,Math.min(25,(x-origin.x)*.18));
+    const dy=Math.max(-14,Math.min(14,(y-origin.y)*.12));
+    source.querySelector('.portrait').animate([
+      {transform:'none'},{transform:'translate('+dx+'px,'+dy+'px) scale(1.07)',offset:.35},{transform:'none'}
+    ],{duration:ms,easing:'ease-out'});
   }
-  else sprite.textContent = mote || '◈';
-  const w = charge ? origin.width : 38, h = charge ? origin.height : 38;
-  Object.assign(sprite.style, {left:`${origin.left+(origin.width-w)/2}px`,
-    top:`${origin.top+(origin.height-h)/2}px`, width:`${w}px`,height:`${h}px`});
-  sprite.setAttribute('aria-hidden','true');
-  screen.append(sprite);
-  const anim = sprite.animate([
-    {transform:'translate(0,0) scale(.9)',opacity:0},
-    {transform:`translate(${x*.12}px,${y*.12-12}px) scale(1.08)`,opacity:1,offset:.24},
-    {transform:`translate(${x}px,${y}px) scale(1.18)`,opacity:1,offset:.86},
-    {transform:`translate(${x}px,${y}px) scale(.8)`,opacity:0}
-  ], {duration:(charge ? 510 : 410)/speed, easing:'ease-in-out'});
-  try { await anim.finished; } finally { sprite.remove(); }
+  return new Promise(resolve=>{
+    let start;
+    const draw=now=>{
+      if(token!==playback||roundLevel()==='calm'){
+        overlay.remove();resolve();return;
+      }
+      start??=now;
+      const p=Math.min(1,(now-start)/ms);
+      context.clearRect(0,0,innerWidth,innerHeight);
+      for(const end of ends)visuals.paintMaterial(context,profile,origin,end,p,roundLevel()==='cinematic'?3:1);
+      if(p<1)requestAnimationFrame(draw);
+      else {overlay.remove();resolve();}
+    };
+    requestAnimationFrame(draw);
+  });
 }
 
 async function playActions(b, from, token) {
-  const valid = () => token === playback;
-  const pause = ms => new Promise(resolve=>setTimeout(resolve,ms/Math.max(1,speed)));
-  const card = id => screen.querySelector(`[data-unit="${id}"]`);
-  let seen = from ? b.frames[from-1].event_end : 0;
-  if (!speed) { render(); return; }
-  for (const frame of b.frames.slice(from)) {
-    const completed = new Set();
-    screen.querySelector('#round').textContent = `${frame.round} / 20 라운드`;
+  const visuals=await roundVisuals.catch(()=>null);
+  const valid=()=>token===playback;
+  if(!valid())return;
+  const card=id=>screen.querySelector('[data-unit="'+id+'"]');
+  const actors=new Map(b.units.map(u=>[u.id,u]));
+  let seen=from?b.frames[from-1].event_end:0;
+  let firstDown=b.events.slice(0,seen).some(event=>event.kind==='knockout');
+  if(!speed){render();return;}
+  if(!from)roundCue('개전',token,650);
+  for(const frame of b.frames.slice(from)){
+    const completed=new Set();
+    screen.querySelector('#round').textContent=frame.round+' / 20 라운드';
     updateCards(frame.initial);
     showOrder(b,frame.order,frame.initial,null,completed);
     showLog(b.events.slice(0,seen));
-    await pause(440);
-    if (!valid()) return;
-    let snapshot = frame.initial;
-    for (const action of frame.actions) {
-      const actor = card(action.actor);
+    await waitVisual(150/Math.max(1,speed));
+    if(!valid())return;
+    let snapshot=frame.initial;
+    for(const action of frame.actions){
+      const actor=card(action.actor);
       actor.classList.add('acting');
       showOrder(b,frame.order,snapshot,action.actor,completed);
-      screen.querySelector('#action').textContent = `${b.units.find(u=>u.id===action.actor).name} · ${state.skills[action.skill].name}`;
-      for (const event of b.events.slice(action.start,action.end)) {
-        const target = card(event.target);
-        await animateImpact(event, card(event.actor), target);
-        if (!valid()) return;
-        snapshot = event.units;
+      screen.querySelector('#action').textContent=actors.get(action.actor).name+' · '+state.skills[action.skill].name;
+      const events=b.events.slice(action.start,action.end);
+      const lead=events.find(ev=>impactKinds.has(ev.kind)&&ev.kind!=='knockout');
+      if(lead&&visuals){
+        const profile=visuals.material({skill:lead.skill,kind:lead.kind,role:actors.get(lead.actor)?.role_id});
+        const isFormation=profile.key==='formation';
+        const ids=isFormation?events.filter(ev=>ev.skill===lead.skill&&ev.kind===lead.kind).map(ev=>ev.target):[lead.target];
+        const targets=[...new Set(ids)].map(card).filter(Boolean);
+        const duration=visuals.visualDuration({...profile,kind:lead.kind},speed,roundLevel());
+        if(profile.secret)roundCue('비전 무공 · '+state.skills[lead.skill].name,token,duration);
+        await animateImpact(visuals,lead,card(lead.actor),targets,profile,duration*.6,token);
+        if(!valid())return;
+      }
+      for(const event of events){
+        const target=card(event.target);
+        const previous=snapshot.find(unit=>unit.id===event.target);
+        snapshot=event.units;
         updateCards(snapshot);
         showOrder(b,frame.order,snapshot,action.actor,completed);
-        if (target) {
-          const fx = target.querySelector('.float');
-          const text = {miss:'회피!', resist:'저항', debuff:event.skill==='curse'?'공격력 −50%':event.skill==='taunt'?'도발':'기절',
-            buff:state.skills[event.skill]?.name, knockout:'전투불능'};
-          fx.textContent = event.amount === null ? text[event.kind] || '' : `${event.kind==='heal'?'+':'−'}${event.amount}`;
-          target.dataset.fx = event.kind;
-          target.dataset.skill = event.skill || '';
+        const down=event.kind==='knockout';
+        if(down&&!firstDown){
+          firstDown=true;
+          roundCue((actors.get(event.target)?.name??'상대')+' · 첫 전투불능',token,660/Math.sqrt(speed));
+        }else if(previous&&event.amount>=actors.get(event.target)?.max_hp*.30&&
+          ['damage','critical'].includes(event.kind)){
+          roundCue(actors.get(event.target).name+' · 큰 피해',token,490/Math.sqrt(speed));
+        }
+        if(target){
+          const fx=target.querySelector('.float');
+          const label={miss:'회피',resist:'저항',debuff:state.skills[event.skill]?.name,
+            buff:state.skills[event.skill]?.name,knockout:'전투불능'};
+          fx.textContent=event.amount===null?label[event.kind]||'':(event.kind==='heal'?'+':'−')+event.amount;
+          target.dataset.fx=event.kind;target.dataset.skill=event.skill||'';
         }
         showLog(b.events.slice(0,++seen));
-        await pause(['knockout','skip'].includes(event.kind) ? 360 : 660);
-        if (!valid()) return;
-        if (target) { delete target.dataset.fx; delete target.dataset.skill; target.querySelector('.float').textContent=''; }
+        const profile=visuals?.material({skill:event.skill,kind:event.kind,role:actors.get(event.actor)?.role_id});
+        if(event.kind==='reflection'&&profile){
+          await animateImpact(visuals,event,card(event.actor),[target].filter(Boolean),profile,190/speed,token);
+        }
+        const delay=down?400/Math.sqrt(speed):impactKinds.has(event.kind)?165/speed:55/speed;
+        await waitVisual(roundLevel()==='calm'?delay*.62:delay);
+        if(!valid())return;
+        if(target){delete target.dataset.fx;delete target.dataset.skill;target.querySelector('.float').textContent='';}
       }
-      actor.classList.remove('acting');
-      completed.add(action.actor);
+      actor.classList.remove('acting');completed.add(action.actor);
     }
-    seen = frame.event_end;
+    seen=frame.event_end;
     updateCards(frame.units);
     showOrder(b,frame.order,frame.units,null,completed);
     showLog(b.events.slice(0,seen));
   }
-  if (valid()) render();
+  if(valid()&&b.winner!==null&&roundLevel()!=='calm'){
+    roundCue(b.winner===0?'아군 승리':'아군 패배',token,1300/Math.sqrt(speed));
+    await waitVisual(1300/Math.sqrt(speed));
+  }
+  if(valid())render();
 }
 function applyLoadedGame(loaded) {
   resetManagementViews();prebattleUI.reset();marketUI.resetNavigation();growthUI.reset();martialUI.resetNavigation();
