@@ -61,7 +61,7 @@ ATTRS = {
         'elite_completed','facilities','player_treasury_policy','notables','notable_progress',
         'prebattle_plans','honor_titles','honor_history','honor_fighters',
         'honor_tracking','honor_baselines','honor_known_names',
-        'honor_sect_collections','growth_history','growth_first','training_focus','player_journal','season_tournament','annual_training'
+        'honor_sect_collections','growth_history','growth_first','training_focus','player_journal','season_tournament','annual_training','market_news'
     }
 }
 for _name, _cls in CLASSES.items():
@@ -322,6 +322,22 @@ def _validate(game):
             or (row['contract_end'] is not None and type(row['contract_end']) is not int)
             for row in receipts):
         raise SaveError('이적 거래 기록이 올바르지 않습니다.')
+    from moonpa_economy_v15_1 import MARKET_NEWS_LIMIT
+    news=getattr(w,'market_news',[])
+    required={'season','week','fighter','fid','ca','buyer','buyer_tier','seller','seller_tier','fee','wage','contract_end','exchanges'}
+    if type(news) is not list or len(news)>MARKET_NEWS_LIMIT or any(
+            type(row) is not dict or set(row)!=required
+            or any(type(row[key]) is not int for key in ('season','week','fid','buyer_tier','fee','wage','contract_end','exchanges'))
+            or not (1<=row['season']<=game.season and 1<=row['week']<=52 and 1<=row['buyer_tier']<=4)
+            or any(type(row[key]) is not str or not 1<=len(row[key])<=32 for key in ('buyer','fighter'))
+            or type(row['ca']) not in (int,float) or not 0<=row['ca']<=200
+            or min(row['fid'],row['fee'],row['wage'])<0 or not 0<=row['exchanges']<=3
+            or (row['seller'] is None and row['exchanges'])
+            or ((row['seller'] is not None or row['seller_tier'] is not None) and
+                (type(row['seller']) is not str or not 1<=len(row['seller'])<=32 or
+                 type(row['seller_tier']) is not int or not 1<=row['seller_tier']<=4))
+            for row in news):
+        raise SaveError('이적 속보 기록이 올바르지 않습니다.')
     if not valid_state(game.incoming_market):
         raise SaveError('받은 이적 제안 기록이 올바르지 않습니다.')
     if type(game.seed) is not int or game.seed!=w.seed or not 1<=game.season<=10000:

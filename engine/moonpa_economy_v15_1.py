@@ -31,6 +31,11 @@ from moonpa_names import preference_multiplier
 
 TIERS=old.TIERS; STRATS=old.STRATS; CAP=old.CAP; AWARDS=old.AWARDS
 CASH_RESERVE_WEEKS=4
+FA_FEE_PREMIUM_START=80
+FA_FEE_PREMIUM_RATE=.6
+MARKET_NEWS_LIMIT=24
+MARKET_NEWS_CA=110
+MARKET_NEWS_FEE=1000
 BANKRUPTCY_WEEKS=8          # provisional balancing value, not player-confirmed
 OVERFLOW_WEEKS=2            # player-confirmed
 MAX_ROSTER=30
@@ -288,6 +293,7 @@ class World15(old.World):
         self.prebattle_plans = {}  # optional future 8v8 formation drafts; no settlement
         self.growth_history = {}  # fighter-id -> actual weekly observations, including after transfers
         self.growth_first = {}  # permanent first known observation, retained after history window
+        self.market_news = []
         self.training_focus = {}  # persistent global fighter-id -> personal curriculum
         super().__init__(seed,strategy)
         self.mentors = {}
@@ -484,6 +490,18 @@ class World15(old.World):
         g.score=0;g.renown=40;g.negative_streak=0
         self.debts[g.gid]=Debt(liquidations=d.liquidations+1)
         # Note: new charter starts without a zone and can choose livelihood work.
+    def record_market_news(self, buyer, fighter, fee, season, seller=None, exchanges=0):
+        if self.player < 0 or season < 1 or (fighter.ca < MARKET_NEWS_CA and fee < MARKET_NEWS_FEE):
+            return
+        if not hasattr(self,'market_news'):
+            self.market_news = []
+        self.market_news.append(dict(season=season,week=max(1,self.week_active),
+            fighter=fighter.name,fid=fighter.fid,ca=round(fighter.ca,1),buyer=buyer.name,
+            buyer_tier=buyer.tier,seller=seller.name if seller else None,
+            seller_tier=seller.tier if seller else None,fee=fee,wage=fighter.wage,
+            contract_end=fighter.contract_end,exchanges=exchanges))
+        del self.market_news[:-MARKET_NEWS_LIMIT]
+
     def trade(self,seller,buyer,target,fee,swap,season):
         """Atomic 0~3 player exchange + cash negotiation.
         swap is a list of buyer guild members offered to the seller.
@@ -516,11 +534,15 @@ class World15(old.World):
                 self.close_member(f, season, 'exchanged', swap=True)
         self.trade_swaps+=len(swap)
         self.register_overflow(buyer);self.register_overflow(seller)
+        self.record_market_news(buyer,target,fee,season,seller,len(swap))
         return True
     def free_agent_terms(self, g, f):
-        baseline = old.salary(f) if self.player < 0 and self.season_active == 0 else market_wage(f)
+        legacy = self.player < 0 and self.season_active == 0
+        baseline = old.salary(f) if legacy else market_wage(f)
         wage = math.ceil(baseline*1.06)
-        fee = round(5*wage*(100-ESTATE_FEE_DISCOUNT_PER_LEVEL*effective_facility_level(self,g,'estate'))/100)
+        premium = 0 if legacy else FA_FEE_PREMIUM_RATE*max(0,f.ca-FA_FEE_PREMIUM_START)**2
+        discount = ESTATE_FEE_DISCOUNT_PER_LEVEL*effective_facility_level(self,g,'estate')
+        fee = round((5*wage+premium)*(100-discount)/100)
         reserve = CASH_RESERVE_WEEKS*(g.wage_total()+wage+TIERS[g.tier]['hall'])
         reason = None
         if len(g.fighters) >= MAX_TEMP_ROSTER:
@@ -559,10 +581,11 @@ class World15(old.World):
         self.register_overflow(g)
         if g.gid == self.player:
             self.register_member(f, season, "rookie" if f.development.rookie else "fa", fee)
+        self.record_market_news(g,f,fee,season)
         return True
 
 
-def select_offer(g,w):
+def select_offer(g,w,*,minimum=None):
     pool=w.fa
     if not pool:return []
     player=g.gid==w.player
@@ -572,6 +595,8 @@ def select_offer(g,w):
     # AI sees only a grade; player sees precise PA.
     for f in pool:
         if f.age>42:continue
+        if minimum is not None and (f.ca<minimum[f.role] or w.free_agent_terms(g,f)['reason'] is not None):
+            continue
         wage = old.salary(f) if legacy else market_wage(f)
         if room is not None and math.ceil(wage*1.06)>room:continue
         pa=observed_pa(f,player)
@@ -594,6 +619,28 @@ def freeagent_week(w,season):
                         and w.rng.random()<.012):
             for f in select_offer(g,w):
                 if w.new_contract(g,f,season,weekly=True):break
+
+
+def compete_for_free_agents(w, season, week):
+    """Give funded AI clubs in every division a chance at the live FA pool."""
+    if not w.fa:
+        return
+    buyers = sorted((g for g in w.guilds.values() if g.gid!=w.player
+                     and len(g.fighters)<MAX_ROSTER and not w.debts[g.gid].total()),
+                    key=lambda g:(len(g.fighters)>=15,(g.gid + 7*week + season) % 32))
+    for buyer in buyers:
+        wages = buyer.wage_total()
+        reserve = CASH_RESERVE_WEEKS*(wages+TIERS[buyer.tier]['hall'])
+        if buyer.cash<=reserve or (buyer.tier<=2 and wages>=ai_payroll_budget(w,buyer)):
+            continue
+        by_role = sorted((f for f in buyer.fighters if not f.injured),key=lambda f:-f.ca)
+        minimum = {}
+        for role in range(len(ROLES)):
+            peers = [f.ca for f in by_role if f.role==role]
+            minimum[role] = peers[1]+5 if len(peers)>=2 and len(buyer.fighters)>=15 else 0
+        for fighter in select_offer(buyer,w,minimum=minimum):
+            if w.new_contract(buyer,fighter,season,weekly=True):
+                return
 
 
 def sell_to_bidders(w, seller, target, season, listed):

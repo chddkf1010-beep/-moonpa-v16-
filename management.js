@@ -200,6 +200,22 @@ function monthlySettlementSummary(s,eventLimit=3) {
     ],events:events.sort((a,b)=>b.priority-a.priority).slice(0,eventLimit),next:next.sort((a,b)=>b.priority-a.priority).slice(0,3)};
 }
 
+function marketHeadline(row){
+  const destination=row.buyer_tier+'부 '+row.buyer;
+  const from=row.seller?row.seller_tier+'부 '+row.seller+' → ':'';
+  return row.fighter+' · '+from+destination+(row.seller?' 이적':' 낭인 영입');
+}
+function marketHeadlineTerms(row){
+  return '전력 '+number(row.ca)+' · '+(row.seller?'현금 이적료 ':'계약금 ')+money(row.fee)+
+    (row.exchanges?' · 교환 '+row.exchanges+'명':'')+' · 주급 '+money(row.wage)+' · '+row.contract_end+'시즌 말 만료';
+}
+function marketNewsMarkup(rows, scope){
+  if(!rows.length)return '';
+  return `<section class="market-arrival-banner" aria-label="${scope} 이적 속보">
+    <strong>이적 속보</strong><ul>${rows.map(row=>`<li><b>${escapeText(marketHeadline(row))}</b>
+      <small>${row.season}시즌 ${row.week}주 · ${escapeText(marketHeadlineTerms(row))}</small></li>`).join('')}</ul></section>`;
+}
+
 function mergeOfficeNotices(history,seen,reportKey,records,limit=60){
   if(!reportKey||history.some(n=>n.reportKey===reportKey))return history;
   const additions=records.map((row,i)=>({...row,id:`${reportKey}:${i}`,reportKey}));
@@ -240,6 +256,13 @@ function currentOfficeNotices(){
     const active=new Set(officeNoticeHistory.map(n=>n.id));
     officeNoticeRead=new Set([...officeNoticeRead].filter(id=>active.has(id)));
   }
+  for(const row of (state.market_news??[]).slice(0,8).reverse()){
+    const newsKey=`market:${row.season}:${row.week}:${row.fid}:${row.buyer}`;
+    officeNoticeHistory=mergeOfficeNotices(officeNoticeHistory,officeNoticeRead,newsKey,[
+      {kind:'record',title:'이적 속보 · '+marketHeadline(row),
+        detail:row.season+'시즌 '+row.week+'주 · '+marketHeadlineTerms(row),tone:'gain'}
+    ]);
+  }
   const actions=officeActionItems(state,draft,marketUI.unreadCount()).rows;
   return inboxViewModel(officeNoticeHistory,officeNoticeRead,actions,key);
 }
@@ -271,7 +294,7 @@ function openOfficeNotices(){
     dialog.innerHTML=`<header class="notice-head"><div><h2 id="office-notice-title">통합 알림함</h2><p>읽지 않음 ${model.unread}건 · 확인 필요 ${model.tasks.length}건</p></div><button type="button" data-notice-close autofocus>닫기</button></header>
       <div class="notice-filters" role="group" aria-label="알림 분류">${filters.map(([key,label])=>`<button type="button" data-notice-filter="${key}" aria-pressed="${officeNoticeFilter===key}">${label}</button>`).join('')}</div>
       <div class="notice-list">${showTasks?`<h3>현재 처리할 일</h3>${model.tasks.length?`<ul>${model.tasks.map(taskRow).join('')}</ul>`:'<p>확인할 항목이 없습니다.</p>'}`:''}
-      ${showRecords?`<h3>최근 결산 기록</h3>${records.length?`<ul>${records.map(recordRow).join('')}</ul>`:'<p>표시할 기록이 없습니다.</p>'}`:''}</div>
+      ${showRecords?`<h3>최근 알림 기록</h3>${records.length?`<ul>${records.map(recordRow).join('')}</ul>`:'<p>표시할 기록이 없습니다.</p>'}`:''}</div>
       <footer class="notice-footer"><small>현재 처리할 일은 해결되면 자동으로 사라집니다. 결산 기록은 이번 플레이 세션에 보관합니다.</small><button type="button" data-notice-read-all ${model.unread?'':'disabled'}>기록 모두 읽음</button></footer>`;
     refreshOfficeNoticeButton();
   }
@@ -400,6 +423,9 @@ function showMonthlySettlement(){
   shownMonthlySettlement=summary.key;
   currentOfficeNotices();
   const review=!!state.contract_review,dead=!!state.dead,seasonClosed=state.week_report.season!==state.season;
+  const report=state.week_report;
+  const headlines=(state.market_news??[]).filter(row=>row.season===report.season&&
+    row.week>=report.week&&row.week<=(report.end_week??report.week)).slice(0,2);
   const dialog=document.createElement('dialog');
   dialog.className='wood monthly-settlement-modal';
   dialog.setAttribute('aria-labelledby','monthly-settlement-title');
@@ -427,6 +453,7 @@ function showMonthlySettlement(){
   <small>문파 운영 보고서 · 확정 결과</small><h2 id="monthly-settlement-title">${escapeText(summary.title)}</h2>
   <div class="settle-kpis">${summary.metrics.map(m=>`<div><small>${escapeText(m.label)}</small><strong class="settle-${m.kind}">${escapeText(m.value)}</strong>${m.sub?`<small class="settle-${m.kind}">${escapeText(m.sub)}</small>`:''}</div>`).join('')}</div>
   ${summary.major&&summary.events.length?`<h3>주요 사건</h3><ul>${summary.events.map(e=>`<li class="settle-${e.kind}">${e.kind==='gain'?'✓ 성과':e.kind==='risk'?'! 주의':'· 변화'} · ${escapeText(e.label)}</li>`).join('')}</ul>`:''}
+  ${marketNewsMarkup(headlines,'월간 결산')}
   ${summary.next.length?`<section class="settle-next"><h3>다음 단계 확인 사항</h3><ul>${summary.next.map(n=>`<li>· ${escapeText(n.label)}</li>`).join('')}</ul></section>`:''}
   ${state.week_report.annual_growth?annualTrainingLine(state.week_report.annual_growth):''}
   <div class="settle-actions">${review?'':'<button type="button" data-settle-detail>상세 기록 보기</button>'}
@@ -1477,6 +1504,7 @@ function showOffice() {
       ${priority?`<div class="hq-next"><div><small>지금 해야 할 일</small><strong>${priority.title}</strong><p>${priority.detail}</p></div>
         <button type="button" class="primary" data-office="${priority.tab}">${priority.action}</button></div>`:''}
     </section>
+    ${marketNewsMarkup((state.market_news??[]).slice(0,1),'운영실')}
     ${sectionLinks('운영실 섹션',[['office-priority','문파 본부'],['office-action-board','할 일'],['office-risk-board','문파원 관리'],['office-finance-section','재정'],['office-season','시즌 현황']])}
     <div class="office-summary-grid">
       ${officeActionBoard(items,planning)}

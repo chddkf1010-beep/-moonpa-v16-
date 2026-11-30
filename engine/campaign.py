@@ -211,6 +211,7 @@ class Campaign:
                     incoming=incoming.overview(self),
                     annual_training=annual_training.view(self),
                     transfer_center=self.transfer_center(),
+                    market_news=list(reversed(getattr(self.world,'market_news',[]))),
                     player_journal=player_ledger.view(self.world,self.guild,self.season,self.week),
                     tournament=tournament.overview(self),
                     seed=self.seed, guild=self.guild.gid,
@@ -2359,6 +2360,8 @@ class Campaign:
         ledger.capture = True
         try:
             economy.economics_week(w,plans,owners,season,week)
+            if self.interactive and plan and plan.get('manual_defense') and week<49 and not w.player_bankrupted:
+                economy.compete_for_free_agents(w,season,week)
             for g in w.guilds.values():
                 w.trim_roster(g,season)
             economy.assert_world(w)

@@ -3,6 +3,7 @@ from unittest.mock import patch
 
 from campaign import Campaign
 import moonpa_economy_v15_1 as economy
+from moonpa_savegame import create_save, load_save
 
 
 class MarketWageTests(unittest.TestCase):
@@ -22,7 +23,7 @@ class MarketWageTests(unittest.TestCase):
 
         world.money.credit(game.guild, 10000, 'test_funds')
         quote = world.free_agent_terms(game.guild, fighter)
-        self.assertEqual((quote['wage'], quote['fee']), (174, 870))
+        self.assertEqual((quote['wage'], quote['fee']), (174, 6870))
         current = game.guild.fighters[0]
         current_wage = current.wage
         with patch.object(world.rng, 'random', return_value=0):
@@ -30,6 +31,64 @@ class MarketWageTests(unittest.TestCase):
         self.assertEqual(fighter.wage, quote['wage'])
         self.assertEqual(current.wage, current_wage)
         world.money.reconcile()
+
+    def test_fa_commitment_does_not_change_price_or_weekly_wage(self):
+        game = Campaign(23, interactive=True)
+        game.phase = 'fa'
+        target = max(game.world.fa, key=lambda f: f.ca)
+        game.world.money.credit(game.guild,10000,'test_funds')
+        original = create_save(game)
+        for years in (1,5):
+            restored = load_save(original)
+            fighter = next(f for f in restored.world.fa if f.fid==target.fid)
+            quote = restored.free_agent_quote(fighter)
+            cash = restored.guild.cash
+            with patch.object(restored.world.rng,'random',return_value=0):
+                result = restored.recruit(1,1,fighter.fid,years)
+            self.assertEqual((result['status'],result['fee'],result['wage'],result['contract_end']),
+                             ('signed',quote['fee'],quote['wage'],1+years))
+            self.assertEqual(restored.guild.cash,cash-quote['fee'])
+            self.assertEqual(restored.overview()['player_journal']['difference'],0)
+
+    def test_competing_ai_signs_from_the_same_pool_and_saves_major_deals(self):
+        for tier in (3,4):
+            with self.subTest(tier=tier):
+                game = Campaign(23, interactive=True)
+                world = game.world
+                buyer = next(g for g in world.guilds.values() if g is not game.guild and g.tier==tier)
+                world.money.credit(buyer,50000,'test_funds')
+                target = world.fa[0]
+                target.ca, target.pa = 155, 180
+                quote = world.free_agent_terms(buyer,target)
+                cash = buyer.cash
+                ranking = economy.select_offer
+                with patch.object(economy,'select_offer',side_effect=lambda g,w,**opts:
+                        [f for f in ranking(g,w,**opts) if f is target] if g is buyer else []), \
+                     patch.object(world.rng,'random',return_value=0):
+                    economy.compete_for_free_agents(world,1,1)
+                self.assertIn(target,buyer.fighters)
+                self.assertNotIn(target,world.fa)
+                self.assertEqual(buyer.cash,cash-quote['fee'])
+                self.assertEqual(game.recruit(1,1,target.fid,1)['status'],'unavailable')
+                news = load_save(create_save(game)).overview()['market_news']
+                self.assertEqual(len(news),1)
+                self.assertEqual((news[0]['fighter'],news[0]['buyer_tier'],news[0]['fee'],news[0]['seller']),
+                                 (target.name,tier,quote['fee'],None))
+                world.money.reconcile()
+
+    def test_signed_transfer_makes_news_and_legacy_save_still_opens(self):
+        game = Campaign(23, interactive=True)
+        world = game.world
+        del world.market_news
+        self.assertEqual(load_save(create_save(game)).overview()['market_news'],[])
+        seller, buyer = list(g for g in world.guilds.values() if g is not game.guild)[:2]
+        fighter = seller.fighters[0]
+        world.money.credit(buyer,2000,'test_funds')
+        self.assertTrue(world.trade(seller,buyer,fighter,1100,[],1))
+        self.assertFalse(world.trade(buyer,seller,fighter,1100,[],1))
+        news = game.overview()['market_news']
+        self.assertEqual(len(news),1)
+        self.assertEqual((news[0]['seller'],news[0]['buyer'],news[0]['fee']),(seller.name,buyer.name,1100))
 
     def test_ai_reserves_payroll_for_existing_contracts(self):
         game = Campaign(23, interactive=True)

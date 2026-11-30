@@ -68,6 +68,19 @@ class IncomingTest(unittest.TestCase):
         self.assertEqual(r['status'],'accepted')
         self.c.world.money.reconcile()
 
+    def test_public_listing_can_draw_bids_across_all_divisions(self):
+        buyer=next(g for g in self.c.world.guilds.values() if g.tier==1)
+        with patch.object(bids,'package',side_effect=lambda c,g,f,a:
+                ((1,1,1200,0),1200,[]) if g is buyer and f is self.target else None):
+            bids.generate(self.c)
+            self.assertFalse(self.c.incoming_market['offers'])
+            bids.listing(self.c,1,2,self.target.fid,1200)
+            self.c.week=3
+            bids.generate(self.c)
+        offer=next(iter(self.c.incoming_market['offers'].values()))
+        self.assertEqual((offer['buyer'],offer['fighter']),(buyer.gid,self.target.fid))
+        self.assertIn(self.target,self.c.guild.fighters)
+
     def test_real_buyer_constraints_and_reject(self):
         room=bids.buyer_room(self.c,self.buyer,self.target,[])
         self.assertIsInstance(room,int)
