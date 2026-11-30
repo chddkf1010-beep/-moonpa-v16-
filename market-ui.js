@@ -149,6 +149,8 @@ const marketUI=(()=>{
     panel().innerHTML=`<section class="wood market-page">
       ${transferCenter.summary(state)}
       <h3>낭인 시장</h3>
+      ${marketNewsMarkup((state.market_news??[]).slice(0,3),'낭인 시장')}
+      <p class="muted-copy">같은 부·다른 부 문파도 낭인을 영입합니다. 계약금은 현재 전력이 높을수록 커지며 계약 기간을 바꿔도 같습니다.</p>
       ${arrivals.length?`<div class="market-arrival-banner">
         <strong>[네임드 출현!] 새로운 무인 ${arrivals.length}명</strong>
         <span>${arrivals.map(f=>esc(f.name)+' ('+rarity(f)+')').join(' · ')}</span>

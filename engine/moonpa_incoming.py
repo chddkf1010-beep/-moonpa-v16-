@@ -122,7 +122,9 @@ def generate(c):
         ask=data['listings'].get(target.fid,round(market.estimate(c.world,target,c.guild,c.season)*(1.4 if core(c.guild,target) else 1.12)))
         for buyer in sorted(c.world.guilds.values(),key=lambda g:g.gid):
             key=f'{buyer.gid}:{target.fid}'
-            if buyer is c.guild or abs(buyer.tier-c.guild.tier)>1 or (buyer.gid,target.fid) in existing or data['cooldown'].get(key,0)>c.clock:continue
+            if (buyer is c.guild or (not islisted and abs(buyer.tier-c.guild.tier)>1)
+                    or (buyer.gid,target.fid) in existing or data['cooldown'].get(key,0)>c.clock):
+                continue
             result=package(c,buyer,target,ask)
             if result is None:continue
             rank,fee,ids=result
