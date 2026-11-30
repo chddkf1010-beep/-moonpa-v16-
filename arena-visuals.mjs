@@ -202,3 +202,42 @@ export class BattleCamera {
       x:clamp(cue.point?.x??450,170,730),y:clamp(cue.point?.y??215,112,324),active:cue};
   }
 }
+
+// Track where infiltrators actually moved, including turns around terrain.
+export class InfiltrationTrails {
+  constructor(){this.trails=new Map();}
+  reset(){this.trails.clear();}
+  read(game){
+    for(const unit of game.units){
+      const flanking=['edge','cross','strike'].includes(unit.flank);
+      const entering=unit.invasion&&!this.trails.has(unit.id);
+      const active=unit.hp&&unit.role==='dash'&&unit.tauntUntil<=game.time&&
+        (flanking||entering||unit.breachLane?.open);
+      if(!active)continue;
+      const prior=this.trails.get(unit.id);
+      const start={x:unit.prevX,y:unit.prevY,at:game.time};
+      const path=prior?.filter(point=>game.time-point.at<=1.5)??[];
+      if(!path.length)path.push(start);
+      const last=path.at(-1);
+      if(Math.hypot(unit.x-last.x,unit.y-last.y)>=4)
+        path.push({x:unit.x,y:unit.y,at:game.time});
+      this.trails.set(unit.id,path);
+    }
+  }
+  visible(time){
+    return [...this.trails.values()].map(path=>path.filter(point=>time-point.at<=1.5))
+      .filter(path=>path.length>=2);
+  }
+}
+
+export function activeTaunts(game){
+  const alive=new Map(game.units.filter(unit=>unit.hp>0).map(unit=>[unit.id,unit]));
+  return [...alive.values()].flatMap(target=>{
+    const guard=alive.get(target.tauntedBy);
+    return target.tauntUntil>game.time&&guard?[{target,guard}]:[];
+  });
+}
+
+export function openFrontLanes(game,side){
+  return (game.lanes?.[side]??[]).filter(lane=>lane.open&&lane.units.length);
+}
