@@ -478,7 +478,7 @@ function roundCue(text,token,duration){
   setTimeout(()=>{if(token===playback&&banner.dataset.mark===mark)banner.hidden=true;},duration);
 }
 
-function animateImpact(visuals,event,source,targets,profile,ms,token){
+function animateImpact(visuals,source,targets,profile,ms,token){
   if(!ms||roundLevel()==='calm'||!source||!targets.length)return Promise.resolve();
   const bounds=card=>card.querySelector('.portrait').getBoundingClientRect();
   const point=card=>{const box=bounds(card);return {x:box.left+box.width/2,y:box.top+box.height/2};};
@@ -544,12 +544,17 @@ async function playActions(b, from, token) {
       const lead=events.find(ev=>impactKinds.has(ev.kind)&&ev.kind!=='knockout');
       if(lead&&visuals){
         const profile=visuals.material({skill:lead.skill,kind:lead.kind,role:actors.get(lead.actor)?.role_id});
-        const isFormation=profile.key==='formation';
-        const ids=isFormation?events.filter(ev=>ev.skill===lead.skill&&ev.kind===lead.kind).map(ev=>ev.target):[lead.target];
+        const actorSide=actors.get(lead.actor)?.side;
+        const ids=profile.key==='formation'?lead.units.filter(unit=>{
+          const fighter=actors.get(unit.id);
+          return unit.hp&&fighter?.side===actorSide&&fighter.row==='front'&&
+            unit.effects.some(effect=>effect==='wall'||effect==='secret_wall');
+        }).map(unit=>unit.id):profile.key==='taunt'?
+          events.filter(ev=>ev.kind===lead.kind&&ev.skill===lead.skill).map(ev=>ev.target):[lead.target];
         const targets=[...new Set(ids)].map(card).filter(Boolean);
         const duration=visuals.visualDuration({...profile,kind:lead.kind},speed,roundLevel());
         if(profile.secret)roundCue('비전 무공 · '+state.skills[lead.skill].name,token,duration);
-        await animateImpact(visuals,lead,card(lead.actor),targets,profile,duration*.6,token);
+        await animateImpact(visuals,card(lead.actor),targets,profile,duration*.6,token);
         if(!valid())return;
       }
       for(const event of events){
@@ -576,7 +581,7 @@ async function playActions(b, from, token) {
         showLog(b.events.slice(0,++seen));
         const profile=visuals?.material({skill:event.skill,kind:event.kind,role:actors.get(event.actor)?.role_id});
         if(event.kind==='reflection'&&profile){
-          await animateImpact(visuals,event,card(event.actor),[target].filter(Boolean),profile,190/speed,token);
+          await animateImpact(visuals,card(event.actor),[target].filter(Boolean),profile,190/speed,token);
         }
         const delay=down?400/Math.sqrt(speed):impactKinds.has(event.kind)?165/speed:55/speed;
         await waitVisual(roundLevel()==='calm'?delay*.62:delay);

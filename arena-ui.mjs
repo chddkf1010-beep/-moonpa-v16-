@@ -755,6 +755,8 @@ function refresh(){
   const count=side=>units.filter(u=>u.side===side&&u.hp>0).length;
   el('ally-name').textContent=game?.sectNames[0]??campaign?.sectNames[0]??'청운문';
   el('enemy-name').textContent=game?.sectNames[1]??campaign?.sectNames[1]??(isGroup(mode)?foesPresets[opponent].name:'적련회');
+  const flags=[['flag-ally','ally-name'],['flag-enemy','enemy-name']];
+  for(const [flag,name] of flags)el(flag).textContent=Array.from(el(name).textContent)[0]??'門';
   el('left-score').textContent=(game?count(0):lineup.length)+' / '+mode+'명';
   el('right-score').textContent=(game?count(1):campaign?.enemyRoster.length??mode)+' / '+mode+'명';
   el('clock').textContent=game&&!isGroup(game.mode)?'R '+Math.min(20,game.round):clock(game?.time||0);
