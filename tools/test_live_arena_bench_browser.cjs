@@ -2,14 +2,15 @@
 // Uses only a fresh local browser profile. No user's existing save is touched.
 const {chromium}=require('playwright');
 const fs=require('fs');
+const assert=require('node:assert/strict');
 (async()=>{
  const out='docs/bench-captures';fs.mkdirSync(out,{recursive:true});
- const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+ const browser=await chromium.launch({...(process.env.MOONPA_BROWSER?{executablePath:process.env.MOONPA_BROWSER}:{channel:'chrome'}),headless:true,args:['--no-sandbox']});
  const page=await browser.newPage({viewport:{width:1550,height:900},deviceScaleFactor:1});
  const errors=[];
  page.on('pageerror',error=>errors.push(error.message));
  try {
-  await page.goto('http://127.0.0.1:8765/',{waitUntil:'domcontentloaded',timeout:120000});
+  await page.goto(process.env.MOONPA_TEST_URL||'http://127.0.0.1:8765/',{waitUntil:'domcontentloaded',timeout:120000});
   await page.locator('#found-sect').waitFor({timeout:240000});
   await page.locator('#sect-name').fill('청풍신검문');
   await page.locator('#found-sect button[type=submit]').click();
@@ -30,7 +31,14 @@ const fs=require('fs');
   if(await candidates.count()<8)throw Error('Insufficient candidates');
   for(let index=0;index<8;index++)await candidates.nth(index).selectOption('attack');
   await page.locator('#top-week').click();
-  await page.locator('#group-direct').waitFor({timeout:180000});
+  const preflight=page.locator('[data-preflight-proceed]');
+  const afterSubmit=preflight.or(page.locator('#group-direct')).or(page.locator('#error:not(:empty)'));
+  await afterSubmit.first().waitFor({timeout:90000});
+  if(await preflight.isVisible())await preflight.click();
+  const next=page.locator('#group-direct').or(page.locator('#error:not(:empty)'));
+  await next.first().waitFor({timeout:90000});
+  assert.equal(await page.locator('#error').textContent(),'');
+
   await page.locator('#group-direct').click();
   await page.locator('iframe').waitFor({timeout:90000});
   const arena=page.frameLocator('iframe');
@@ -75,8 +83,36 @@ const fs=require('fs');
   if(!battleSummary.includes('전투') && !battleSummary.includes('기여'))throw Error('Skip did not produce real report');
   await page.screenshot({path:out+'/live-8v8-skip-result.png',fullPage:true,animations:'disabled'});
   await arena.locator('#br-confirm').click();
-  await page.waitForFunction(match=>state.phase==='report'||state.group_play?.match!==match,originalMatch,{timeout:180000});
-  fs.writeFileSync(out+'/result.json',JSON.stringify({target,starter:startId,substitute:benchId,defenseAssigned:true,memberDetail:true,skipCompleted:true,errors},null,2));
+  await page.waitForFunction(match=>state.phase==='report'||state.group_play?.match!==match
+    ||state.group_play?.captureChoice,originalMatch,{timeout:90000});
+  if(await page.locator('#capture-abandon').isVisible()){
+    await page.locator('#capture-abandon').click();
+    await page.waitForFunction(()=>!busy,null,{timeout:90000});
+  }
+  // Follow any further live encounters to the actual monthly settlement.
+  for(let encounters=0;encounters<20;encounters++){
+    if(await page.evaluate(()=>state.phase==='report'))break;
+    await page.locator('#group-skip').click();
+    await page.waitForFunction(()=>!busy, null,{timeout:90000});
+    assert.equal(await page.locator('#error').textContent(),'');
+    if(await page.locator('#capture-abandon').isVisible()){
+      await page.locator('#capture-abandon').click();
+      await page.waitForFunction(()=>!busy,null,{timeout:90000});
+    }
+  }
+  await page.locator('.monthly-settlement-modal[open]').waitFor({timeout:90000});
+  const report=await page.evaluate(()=> ({
+    month:state.week_report.month,
+    change:state.week_report.cash_change,
+    entries:state.week_report.entries.reduce((sum,row)=>sum+row.amount,0),
+    ledger:state.player_journal.difference,
+  }));
+  assert.equal(report.month,1);
+  assert.equal(report.entries,report.change);
+  assert.equal(report.ledger,0);
+  await page.locator('[data-settle-confirm]').click();
+  await page.waitForFunction(()=>state.phase==='ready'&&state.month===2,null,{timeout:90000});
+  fs.writeFileSync(out+'/result.json',JSON.stringify({settlement:report,target,starter:startId,substitute:benchId,defenseAssigned:true,memberDetail:true,skipCompleted:true,errors},null,2));
   if(errors.length)throw Error('Page errors: '+errors.join('; '));
   console.log('LIVE 8v8 DUAL DEPLOYMENT PLAY PASS',JSON.stringify({target,startId,benchId}));
  }catch(e){

@@ -1602,7 +1602,7 @@ class Campaign:
         rest=[fid for fid in run['rest'] if fid in available-occupied]
         has_site=any(z.owner==self.guild.gid and z.tier==self.guild.tier for z in self.world.zones)
         defense=None
-        if run['group_mode'] and has_site and run['defense']:
+        if run['group_mode'] and has_site and len(run['defense'])==8:
             free=available-occupied-set(rest)
             crew=[fid for fid in run['defense'] if fid in free]
             eligible=free-set(crew)-set(run['training'])
@@ -2174,7 +2174,8 @@ class Campaign:
             setup['qualifiers'][zid]=dict(champion=contenders[0],remaining=contenders[1:],crews=crews,duels=[])
             return self.advance_defense_qualifier(plan,zid)
         invasion=self.attack_crew(attacker,setup['ai'][attacker],offense_ids)
-        self.begin_group('defense',plan['defend'],self.world.guilds[attacker],
+        crew = plan['defend'] if len(plan['defend'])==8 else []
+        self.begin_group('defense',crew,self.world.guilds[attacker],
                          self.world.zones[zid],assault=invasion,bench_plan=plan)
         self.group_play['defenseNumber'] = len(plan.get('defense_replays',[]))+1
         self.group_play['defenseTotal'] = len(plan['defense_setup']['targets'])
@@ -2207,6 +2208,8 @@ class Campaign:
 
     def settle_week(self, plan=None, battle=None, zone=None):
         w = self.world
+        if plan and plan.get('group_mode') and len(plan['defend']) < 8:
+            plan['defend'] = []
         owners = [z.owner for z in w.zones]
         rank_before, tier_before = self.league_rank(), self.guild.tier
         before = self.guild.cash

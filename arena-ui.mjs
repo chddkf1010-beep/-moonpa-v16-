@@ -430,7 +430,7 @@ function defenseSquadView() {
            (pendingTransfer?.to==='defense'?'<button type="button" class="arena-target" data-dual-replace="'+member.id+'">교체 대상</button>':'')+'</div>'+
        '</article>').join('')+'</div>'+
        '<p class="arena-bench-hint">점령대원을 방어대로 옮기면 실제 월간 수비대 명단이 바뀝니다. 방어대가 8명일 때는 교체할 문파원을 선택하세요. 점령대는 전투 시작 전에 8명을 유지해야 합니다.</p>'+
-       (defenseLineup.length?'':'<p class="arena-bench-hint">지정 수비대가 없습니다. 현재 방어전은 거점 기본 수비대가 담당합니다.</p>'):
+       (defenseLineup.length===8?'':'<p class="arena-bench-hint">수비대가 8명 미만이면 거점 기본 수비대가 방어합니다.</p>'):
        '<p>거점을 점령하면 방어대를 편성할 수 있습니다.</p>')+
     '</section>';
 }

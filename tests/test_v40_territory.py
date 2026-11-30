@@ -71,6 +71,89 @@ class TerritoryTest(unittest.TestCase):
         self.assertEqual(len(report['tactical_defenses']),1)
         self.assertEqual(sum(row['amount'] for row in report['entries']),report['cash_change'])
 
+    def test_attack_qualifier_and_two_defenses_reach_one_monthly_settlement(self):
+        c=self.c
+        c.phase='tutorial'
+        c.advance_phase('tutorial')
+        for round_no in range(1,6):
+            c.draft_pick(1,round_no,c.draft_pool[0].fid if round_no==1 else None)
+        c.advance_phase('fa')
+        second=next(z for z in self.w.zones if z.tier==self.g.tier and
+                    z.owner is None and z is not self.site)
+        second.owner,second.protected_until=self.g.gid,0
+        orders=dict(zip((g.gid for g in self.rivals),(self.site.zid,self.home.zid,second.zid)))
+        original=economy.prep_plan
+        def plan(world,guild,week):
+            assignment=original(world,guild,week)
+            zid=orders.get(guild.gid) if week==1 else None
+            reserved={f.fid for f in assignment['defend']}
+            assignment['attack']=([f for f in guild.fighters if not f.injured
+                                   and f.fid not in reserved][:8] if zid is not None else [])
+            assignment['attack_target']=zid
+            return assignment
+        ids=[f.fid for f in self.g.fighters]
+        with patch.object(economy,'prep_plan',side_effect=plan):
+            c.submit_month(1,1,dict(group_mode=True,defense=dict(members=ids[8:16]),
+                attack=dict(zone=self.site.zid,setup=[dict(id=fid) for fid in ids[:8]])))
+            self.assertEqual(c.group_play['kind'],'conquest_duel')
+            self.finish(c,0)
+            self.assertEqual(c.group_play['kind'],'territory')
+            self.assertTrue(c.group_play['contestFinal'])
+            self.finish(c,1)
+            first=c.group_play
+            cash=c.guild.cash
+            self.assertEqual((first['kind'],first['defenseNumber'],first['defenseTotal']),('defense',1,2))
+            replay=ContestedConquestTests.result(first,1)
+            replay['units'][0]['hp']=0
+            c.finish_group(first['match'],replay)
+            self.assertIsNone(c.week_report)
+            self.assertEqual(c.guild.cash,cash)
+            c=load_save(create_save(c))
+            final=c.group_play
+            self.assertEqual((final['kind'],final['defenseNumber']),('defense',2))
+            self.assertNotEqual(first['zone'],final['zone'])
+            self.assertEqual({f['id'] for f in final['team']},set(ids[8:16]))
+            self.assertFalse(any(f.injured for f in c.guild.fighters if f.fid in ids[8:16]))
+            with self.assertRaises(ValueError):
+                c.finish_group(first['match'],replay)
+            self.finish(c,0)
+            c.continue_month()
+        report=c.week_report
+        self.assertEqual((c.phase,report['month'],report['end_week']),('report',1,4))
+        self.assertEqual(len(report['conquest_duels']),1)
+        self.assertEqual([(r['zone'],r['held']) for r in report['tactical_defenses']],
+                         [(first['zone'],False),(final['zone'],True)])
+        self.assertNotEqual(c.world.zones[first['zone']].owner,c.guild.gid)
+        self.assertEqual(c.world.zones[final['zone']].owner,c.guild.gid)
+        self.assertEqual(sum(r['amount'] for r in report['entries']),report['cash_change'])
+        self.assertEqual(c.overview()['player_journal']['difference'],0)
+        self.assertEqual(load_save(create_save(c)).week_report,report)
+
+    def test_partial_defense_saved_during_attack_uses_the_garrison(self):
+        c=self.c
+        ids=[f.fid for f in self.g.fighters[:8]]
+        with self.scheduled(self.home.zid,self.rivals[:1]):
+            c.submit_month(1,1,dict(group_mode=True,
+                attack=dict(zone=self.site.zid,setup=[dict(id=fid) for fid in ids])))
+            group=c.group_play
+            formation=[{key:f[key] for key in ('id','line','slot')} for f in group['team']]
+            defender=group['bench'][0]['id']
+            c.group_assign(group['match'],formation,[defender],group['captain'],group['deputy'])
+            c=load_save(create_save(c))
+            self.finish(c,1)
+            self.assertEqual(c.group_play['kind'],'defense')
+            self.assertEqual(len(c.group_play['team']),8)
+            self.assertTrue(all(f['id']<0 for f in c.group_play['team']))
+            self.assertIsNone(c.repeat_monthly_assignment(c.month_run)['defense'])
+            self.finish(c,0)
+            c.continue_month()
+        self.assertEqual(c.phase,'report')
+        self.assertIsNone(c.week_report['briefing']['defense_plan'])
+        participants=c.week_report['tactical_defenses'][0]['participants']
+        self.assertTrue(participants)
+        self.assertTrue(all(f['side']==1 for f in participants))
+        self.assertEqual(c.overview()['player_journal']['difference'],0)
+
     def test_monthly_report_records_no_attack_and_protected_sites(self):
         self.home.protected_until=self.c.clock+10
         with self.scheduled(self.home.zid,self.rivals):
